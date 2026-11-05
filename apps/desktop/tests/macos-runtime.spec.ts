@@ -135,6 +135,19 @@ it.each(['arm64', 'x64'] as const)('selects %s Node entitlements and keeps helpe
   expect(signMacOSRuntimeCode).toHaveBeenCalledWith(library, expect.any(String), identity, undefined)
 })
 
+it.each([['arm64', 'aarch64'], ['x64', 'x86_64']] as const)('grants Codex Code Mode V8 entitlements on %s', async (arch, vendorArch) => {
+  const path = root()
+  const host = join(path, `node_modules/@openai/codex-darwin-${arch}/vendor/${vendorArch}-apple-darwin/bin/codex-code-mode-host`)
+  machO(host)
+  await signMacOSRuntime(path, 'com.example.app', identity, arch)
+  const entitlements = join(import.meta.dirname, '../scripts/codex-code-mode-host-entitlements.plist')
+  expect(signMacOSRuntimeCode).toHaveBeenCalledExactlyOnceWith(host, expect.any(String), identity, entitlements)
+  expect(verifyMacOSRuntimeCode).toHaveBeenCalledExactlyOnceWith(host, identity)
+  const xml = readFileSync(entitlements, 'utf8')
+  expect(xml).toMatch(/<key>com\.apple\.security\.cs\.allow-jit<\/key>\s*<true\s*\/>/u)
+  expect(xml).toMatch(/<key>com\.apple\.security\.cs\.allow-unsigned-executable-memory<\/key>\s*<true\s*\/>/u)
+})
+
 it('grants JIT to every Mach-O executable directly under a darwin Kit engine bin directory regardless of its name', async () => {
   const path = root()
   const helpers = ['dsoffice', 'renamed-helper'].map(name => join(path, 'node_modules/@deepseek-ai/libreoffice-kit-darwin-arm64/bin', name))
