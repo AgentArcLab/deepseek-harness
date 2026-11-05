@@ -60,6 +60,33 @@ function unsignedWindowsConfig(appId: string, source: string) {
   }, 'win32', 'x64', source)
 }
 
+it('uses single byte ranges for the Studio KS3 Windows update provider', () => {
+  const config = createElectronBuilderConfig({
+    DSH_DESKTOP_APP_ID: 'com.kingsoftcloud.agentkit-studio',
+    DSH_CLIENT_TITLE: 'AgentKit Studio',
+    DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
+    DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN: 'https://policy.example.com',
+    DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN: 'https://policy.example.com',
+    DSH_DESKTOP_UPDATE_ORIGIN: 'https://agentkit.ks3-cn-beijing.ksyuncs.com',
+    DSH_DESKTOP_UPDATE_CHANNEL: 'stable',
+  }, 'win32', 'x64')
+  expect(config.publish?.[0]).toMatchObject({ useMultipleRangeRequest: false })
+})
+
+it('does not enable Studio single range from the product title alone', () => {
+  const config = createElectronBuilderConfig({
+    DSH_DESKTOP_APP_ID: 'com.deepseek.harness',
+    DSH_CLIENT_TITLE: 'AgentKit Studio',
+    DSH_DESKTOP_AUTO_UPDATE_ENV: 'test',
+    DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN: 'https://policy.example.com',
+    DSH_DESKTOP_MANDATORY_UPDATE_CONFIG: JSON.stringify({ allowedAuthOrigins: ['https://login.example.com'] }),
+    DOWNLOAD_TEST_ORIGIN: 'https://updates.example.com',
+    DOWNLOAD_TEST_RELEASE_ID: '0123456789abcdef0123456789abcdef',
+    DSH_DESKTOP_UPDATE_CHANNEL: 'stable',
+  }, 'win32', 'x64')
+  expect(config.publish?.[0]).not.toHaveProperty('useMultipleRangeRequest')
+})
+
 async function fixture(external: boolean) {
   const root = await mkdtemp(join(tmpdir(), 'windows-asar-'))
   roots.push(root)

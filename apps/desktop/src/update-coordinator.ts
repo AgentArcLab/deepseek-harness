@@ -35,7 +35,10 @@ export class DesktopUpdateCoordinator {
   private readonly onProgress = (progress: ProgressInfo): void => {
     if (this.downloadGeneration !== this.generation || this.downloadOperation === undefined || this.downloaded) return
     const percent = Math.min(100, Math.max(0, progress.percent))
-    this.setState({ phase: percent >= 100 ? 'verifying' : 'downloading', ...this.target(), percent })
+    this.setState({ phase: percent >= 100 ? 'verifying' : 'downloading', ...this.target(), percent,
+      ...(Number.isSafeInteger(progress.transferred) && progress.transferred >= 0 ? { transferredBytes: progress.transferred } : {}),
+      ...(Number.isSafeInteger(progress.total) && progress.total > 0 ? { totalDownloadBytes: progress.total } : {}),
+    })
   }
 
   private readonly onDownloaded = (info: UpdateInfo): void => {

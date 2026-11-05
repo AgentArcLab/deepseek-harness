@@ -22,6 +22,11 @@ export function desktopUpdateJournalState(state: DesktopUpdateState): object {
     phase: state.phase,
     ...(state.version !== undefined ? { targetVersion: state.version } : {}),
     ...(state.phase === 'downloading' && state.percent !== undefined ? { percent: Math.floor(state.percent) } : {}),
+    ...(['downloading', 'verifying'].includes(state.phase) && state.transferredBytes !== undefined
+      && Number.isSafeInteger(state.transferredBytes) && state.transferredBytes >= 0 ? { transferredBytes: state.transferredBytes } : {}),
+    ...(['downloading', 'verifying'].includes(state.phase) && state.totalDownloadBytes !== undefined
+      && Number.isSafeInteger(state.totalDownloadBytes) && state.totalDownloadBytes > 0
+      ? { totalDownloadBytes: state.totalDownloadBytes } : {}),
     ...(state.phase === 'error' ? {
       failedOperation: state.failedOperation,
       errorCode: ERROR_CODES.find(code => state.message?.includes(code)) ?? 'UNCLASSIFIED',

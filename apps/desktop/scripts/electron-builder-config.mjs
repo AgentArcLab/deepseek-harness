@@ -291,6 +291,9 @@ export function createElectronBuilderConfig(
       differentialPackage: true,
     },
     detectUpdateChannel: false,
-    publish: update === undefined ? null : [{ provider: 'generic', url: update.publicUrl, channel: update.channel }],
+    publish: update === undefined ? null : [{ provider: 'generic', url: update.publicUrl, channel: update.channel,
+      // KS3 supports individual byte ranges, but rejects multipart ranges with 416.
+      ...(packagesWindows && appId === 'com.kingsoftcloud.agentkit-studio' ? { useMultipleRangeRequest: false } : {}),
+    }],
   }
 }
