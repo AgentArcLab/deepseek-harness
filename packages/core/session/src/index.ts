@@ -266,11 +266,14 @@ export function pluginRecordOf(event: SessionEvent): PluginRecord | undefined {
   return { type, seq: event.seq, time: event.time, data: event.data }
 }
 
+/** Internal append metadata shared by the public overload and snapshot copier. */
+type AppendOptions = Partial<SurfaceIntent> & { ignorable?: true }
+
 /** Copy live append inputs before sequence assignment. */
 function snapshotAppend(
   type: SessionEventType,
   data: SessionEventMap[SessionEventType] | undefined,
-  opts: (SurfaceIntent & { ignorable?: true }) | undefined,
+  opts: AppendOptions | undefined,
   subject: string,
 ) {
   const surfaceOp = opts?.surfaceOp
@@ -565,7 +568,7 @@ export class Session {
   append(
     type: SessionEventType | readonly SessionEventInput[],
     data?: SessionEventMap[SessionEventType],
-    ...opts: [opts?: SurfaceIntent & { ignorable?: true }]
+    ...opts: [opts?: AppendOptions]
   ): SessionEvent | readonly SessionEvent[] {
     if (typeof type !== 'string') return this.#appendEvents(type)
     this.publicationEntry()

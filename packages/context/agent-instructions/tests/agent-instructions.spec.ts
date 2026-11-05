@@ -34,6 +34,7 @@ import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import type {
   ToolExecution,
+  ToolExecutionResult,
   ToolExecutionToken,
 } from '@deepseek-ai/dsh-tools'
 import * as ToolFs from '@deepseek-ai/dsh-tool-fs'
@@ -1877,8 +1878,11 @@ describe('workspace context request injection', () => {
       const agent = await stubAgent(root)
       await composeBaselinePrefix(ctx, agent)
       const notify = (name: string, args: unknown, isError = false, signal = testToolSignal): void => {
+        const result: ToolExecutionResult = isError
+          ? { content: [{ type: 'text', text: 'result' }], isError: true, error: { message: 'result' } }
+          : { content: [{ type: 'text', text: 'result' }], isError: false, value: null }
         ctx.emit('tools/result', stubToolExecution({ callId: brandString<ToolCallId>('configured-touch'), name,
-          arguments: args, agent, signal }), { content: [{ type: 'text', text: 'result' }], isError, value: null })
+          arguments: args, agent, signal }), result)
       }
       notify('read_workspace_file', { path: 'pkg/file.ts' }, true)
       notify('read_workspace_file', { path: 'pkg/file.ts' }, false, AbortSignal.abort())

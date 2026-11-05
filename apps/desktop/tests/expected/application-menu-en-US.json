@@ -24,6 +24,13 @@
     "type": "separator"
   },
   {
+    "label": "Reload Page",
+    "role": "reload"
+  },
+  {
+    "label": "Restart App and Host"
+  },
+  {
     "role": "toggleDevTools",
     "label": "Developer tools"
   },
