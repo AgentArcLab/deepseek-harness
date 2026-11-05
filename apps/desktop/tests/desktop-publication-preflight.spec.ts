@@ -117,7 +117,7 @@ it('verifies signatures once when publishing a stable-marked build to all three 
     await writeFile(join(artifacts, `${base}.dmg`), 'fixture DMG')
     await writeFile(join(artifacts, 'mac-arm64-release.json'), JSON.stringify({
       schemaVersion: 1, channel: 'stable', target: 'mac-arm64', environment: 'production', version: '1.0.0', commit, dirty: false,
-      publicUrl: 'https://studio-updates.example.com/dsh-desk/feeds/mac-arm64/',
+      publicUrl: 'https://studio-updates.example.com/studio/feeds/mac-arm64/',
     }))
     await writeFile(join(artifacts, 'stable-mac.yml'), JSON.stringify({
       version: '1.0.0', files: [{ url: `${base}.zip`, size: Buffer.byteLength(bytes),
@@ -125,6 +125,7 @@ it('verifies signatures once when publishing a stable-marked build to all three 
     }))
     const env = {
       DSH_PACKAGING_CONFIG_DIR: configRoot, DSH_PACKAGING_PRESET: 'production',
+      DSH_DESKTOP_APP_ID: 'com.kingsoftcloud.agentkit-studio',
       DESKTOP_PUBLISH_RUNNERS: JSON.stringify({ 'fixture-runner': { label: 'dsh-fixture', target: ['mac-arm64'] } }),
       DSH_DESKTOP_TARGET_PLATFORM: 'darwin', DSH_DESKTOP_TARGET_ARCH: 'arm64',
       PACKAGE_SOURCE_REF: 'master', PACKAGE_SOURCE_SHA: commit, PACKAGE_VERSION: '1.0.0', PACKAGE_SKIP_NOTARIZATION: 'false',
@@ -156,7 +157,8 @@ it('verifies signatures once when publishing a stable-marked build to all three 
     expect(signatureChecks).toBe(2)
     expect(websiteOnly.plans).toEqual([])
     const websiteOnlySummary = await desktopPublicationSummary(
-      websiteOnly.manifest.source, websiteOnly.plans, websiteOnly.approval, true, websiteOnly.config.bucket, websiteOnly.config.origin,
+      websiteOnly.manifest.source, websiteOnly.plans, websiteOnly.approval, true,
+      websiteOnly.route.deploymentEnvironment!, websiteOnly.config.bucket, websiteOnly.config.origin,
     )
     expect(websiteOnlySummary).toContain('studio-updates.example.com/desktop/dsh-latest-macos-arm64.dmg')
     await expect(prepareDesktopPublication({
@@ -167,7 +169,7 @@ it('verifies signatures once when publishing a stable-marked build to all three 
 
     // Multi-channel publish creates desktop-v<version> as soon as stable finishes even if nightly is superseded.
     const objects = new Map<string, { contents: string; size: number; sha512: string }>([
-      ['dsh-desk/feeds/mac-arm64/nightly-mac.yml', {
+      ['studio/feeds/mac-arm64/nightly-mac.yml', {
         contents: 'version: 2.0.0\n',
         size: Buffer.byteLength('version: 2.0.0\n'),
         sha512: createHash('sha512').update('version: 2.0.0\n').digest('base64'),
@@ -197,8 +199,8 @@ it('verifies signatures once when publishing a stable-marked build to all three 
     expect(outputDuringUpload).toContain('record=')
     expect((await readFile(publishOutput, 'utf8')).match(/^record=/gmu)).toHaveLength(3)
     expect(tagCalls).toEqual(Array(2).fill(`owner/repo@1.0.0#${commit}:fixture-app-token`))
-    expect(objects.get('dsh-desk/feeds/mac-arm64/stable-mac.yml')?.contents).toContain('version: 1.0.0')
-    expect(objects.get('dsh-desk/feeds/mac-arm64/develop-mac.yml')?.contents)
-      .toContain('https://download.deepseek.com/dsh-desk/bin/mac-arm64/develop/')
+    expect(objects.get('studio/feeds/mac-arm64/stable-mac.yml')?.contents).toContain('version: 1.0.0')
+    expect(objects.get('studio/feeds/mac-arm64/develop-mac.yml')?.contents)
+      .toContain('https://studio-updates.example.com/studio/bin/mac-arm64/develop/')
   } finally { await rm(root, { recursive: true, force: true }) }
 })

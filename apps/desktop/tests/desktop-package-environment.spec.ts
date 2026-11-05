@@ -31,7 +31,8 @@ describe('Desktop local packaging configuration', () => {
   it.each(['test', 'production'])('loads the Linux %s preset without signing files', async (preset) => {
     await withDirectory(async (directory) => {
       await mkdir(join(directory, 'presets'))
-      const settings = preset === 'test' ? RELEASE : { DSH_DESKTOP_APP_ID: RELEASE.DSH_DESKTOP_APP_ID,
+      const settings = preset === 'test' ? RELEASE : { DSH_DESKTOP_APP_ID: 'com.kingsoftcloud.agentkit-studio',
+        DSH_DESKTOP_UPDATE_ORIGIN: 'https://studio-updates.example.com',
         DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN: 'https://policy.example.com' }
       await writeFile(join(directory, 'presets', `${preset}.env`),
         Object.entries({ ...settings, DSH_DESKTOP_AUTO_UPDATE_ENV: preset }).map(([key, value]) => `${key}=${value}`).join('\n'))

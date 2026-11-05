@@ -50,11 +50,12 @@ describe('installer preparation preserves application dependencies', () => {
 
   it.each(['stable', 'develop', 'nightly'])('embeds the production %s feed in the Linux AppImage', async (channel) => {
     const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
-    const config = createElectronBuilderConfig({ DSH_DESKTOP_APP_ID: 'com.deepseek.dsh',
+    const config = createElectronBuilderConfig({ DSH_DESKTOP_APP_ID: 'com.kingsoftcloud.agentkit-studio',
+      DSH_DESKTOP_UPDATE_ORIGIN: 'https://studio-updates.example.com',
       DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DSH_DESKTOP_UPDATE_CHANNEL: channel,
       DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN: 'https://policy.example.com' }, 'linux', 'x64')
-    expect(config).toMatchObject({ toolsets: { appimage: '1.0.3' }, appId: 'com.deepseek.dsh', extraMetadata: { dshDesktopUpdateChannel: channel },
-      publish: [{ provider: 'generic', url: 'https://download.deepseek.com/dsh-desk/feeds/linux-x64/', channel }] })
+    expect(config).toMatchObject({ toolsets: { appimage: '1.0.3' }, appId: 'com.kingsoftcloud.agentkit-studio', extraMetadata: { dshDesktopUpdateChannel: channel },
+      publish: [{ provider: 'generic', url: 'https://studio-updates.example.com/studio/feeds/linux-x64/', channel }] })
   })
 
   it.each(['win32', 'darwin'] as const)('rejects a missing production policy before signing on %s', async (platform) => {

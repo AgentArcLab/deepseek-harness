@@ -115,7 +115,9 @@ describe('desktop auto-update environment', () => {
       DSH_DESKTOP_AUTO_UPDATE_ENV: 'staging',
     })).toThrow(/test.*production/u)
     expect(resolveDesktopAutoUpdateTarget('linux', 'x64')).toBe('linux-x64')
-    expect(() => resolveDesktopUploadConfig({ DSH_DESKTOP_AUTO_UPDATE_ENV: 'production' }, 'linux', 'x64')).toThrow(/unsupported target/u)
+    expect(() => resolveDesktopUploadConfig({
+      DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DSH_DESKTOP_UPDATE_ORIGIN: PRODUCTION_ORIGIN,
+    }, 'linux', 'x64')).toThrow(/unsupported target/u)
     expect(desktopBuildRecordFilename('linux-x64')).toBe('linux-x64-release.json')
   })
 
@@ -173,19 +175,22 @@ it.each(['stable', 'develop', 'nightly'] as const)('isolates %s binaries while p
   }
 })
 
-it('uses the Studio prefix for sealed Windows Studio production feeds and stable binaries', () => {
+it.each([['darwin', 'arm64', 'mac-arm64'], ['darwin', 'x64', 'mac-x64'], ['win32', 'x64', 'win-x64']] as const)
+('uses Studio feed and binary prefixes for sealed Studio production on %s/%s', (platform, arch, target) => {
   const environment = {
     DSH_DESKTOP_APP_ID: 'com.kingsoftcloud.agentkit-studio',
     DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
     DSH_DESKTOP_UPDATE_ORIGIN: 'https://agentkit.ks3-cn-beijing.ksyuncs.com',
     DSH_DESKTOP_UPDATE_CHANNEL: 'stable',
   }
-  expect(resolveDesktopAutoUpdateConfig(environment, 'win32', 'x64')).toMatchObject({
+  expect(resolveDesktopAutoUpdateConfig(environment, platform, arch)).toMatchObject({
     channel: 'stable',
-    publicUrl: 'https://agentkit.ks3-cn-beijing.ksyuncs.com/studio/feeds/win-x64/',
-    keyPrefix: 'studio/feeds/win-x64',
-    binaryKeyPrefix: 'studio/bin/win-x64/stable',
+    publicUrl: `https://agentkit.ks3-cn-beijing.ksyuncs.com/studio/feeds/${target}/`,
+    keyPrefix: `studio/feeds/${target}`,
+    binaryKeyPrefix: `studio/bin/${target}/stable`,
   })
-  expect(resolveDesktopAutoUpdateConfig({ ...environment, DSH_DESKTOP_UPDATE_CHANNEL: 'nightly' }, 'win32', 'x64'))
-    .toMatchObject({ channel: 'nightly', binaryKeyPrefix: 'studio/bin/win-x64' })
+  expect(resolveDesktopAutoUpdateConfig({ ...environment, DSH_DESKTOP_UPDATE_CHANNEL: 'develop' }, platform, arch))
+    .toMatchObject({ channel: 'develop', keyPrefix: `studio/feeds/${target}`, binaryKeyPrefix: `studio/bin/${target}/develop` })
+  expect(resolveDesktopAutoUpdateConfig({ ...environment, DSH_DESKTOP_UPDATE_CHANNEL: 'nightly' }, platform, arch))
+    .toMatchObject({ channel: 'nightly', binaryKeyPrefix: `studio/bin/${target}` })
 })

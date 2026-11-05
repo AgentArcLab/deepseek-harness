@@ -180,6 +180,16 @@ it('requires initial publication evidence and prepares approval without installe
     await record.record({ type: 'feeds-complete' })
     const context = await prepareDesktopRolloutCi(env)
     expect(context.target).toBe(30)
+    const studioDestination = `bucket-123/${PRODUCTION_ORIGIN}/studio/feeds/mac-arm64/develop`
+    const studioRecord = await createDesktopPublicationRecord(join(f.root, 'upload-records'), {
+      repository: 'owner/repo', runId: '42', attempt: '1', destination: studioDestination,
+      actor: 'operator', operation: 'publish', reason: 'fixture', stagingPercentage: 10,
+    })
+    await studioRecord.record({ type: 'feeds-complete' })
+    const develop = { ...env, DESKTOP_ROLLOUT_NIGHTLY: 'false', DESKTOP_ROLLOUT_DEVELOP: 'true' }
+    await expect(prepareDesktopRolloutCi(develop)).rejects.toThrow(/initial COS/u)
+    const studio = await prepareDesktopRolloutCi({ ...develop, DSH_DESKTOP_APP_ID: 'com.kingsoftcloud.agentkit-studio' })
+    expect(studio.destination).toBe(studioDestination)
     expect((await prepareDesktopRolloutCi({ ...env, DESKTOP_ROLLOUT_PERCENTAGE: '100' })).approval).not.toBe(context.approval)
     await expect(prepareDesktopRolloutCi({ ...env, DESKTOP_ROLLOUT_PERCENTAGE: '' })).rejects.toThrow(/percentage is required/u)
     await expect(prepareDesktopRolloutCi({ ...env, DESKTOP_ROLLOUT_NIGHTLY: 'false', DESKTOP_ROLLOUT_PERCENTAGE: '' }))

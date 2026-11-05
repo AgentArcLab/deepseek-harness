@@ -95,6 +95,7 @@ export async function prepareDesktopPublication(
       DOWNLOAD_TEST_RELEASE_ID: source.testReleaseId ?? '', DOWNLOAD_TEST_COS_BUCKET: config.bucket }
     : {
       DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DSH_DESKTOP_UPDATE_ORIGIN: config.origin,
+      DSH_DESKTOP_APP_ID: env.DSH_DESKTOP_APP_ID,
       DOWNLOAD_PROD_COS_BUCKET: config.bucket,
     }
   const plans = []
