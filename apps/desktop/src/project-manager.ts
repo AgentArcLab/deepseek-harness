@@ -188,7 +188,8 @@ function ensureDesktopHost(projectDir: string): void {
 
 /**
  * Initialize profile files and add newly shipped product bundles once, without installing packages.
- * Later deactivation, including native recovery, survives subsequent launches.
+ * Explicit deactivation persists across native recovery and runtime changes;
+ * third-party bundle deactivation remains in the profile manifest.
  * @param projectDir - Desktop-owned external plugin profile directory.
  * @param bundles - Default bundle list from the packaged runtime.
  */

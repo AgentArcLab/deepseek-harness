@@ -124,18 +124,38 @@ describe('desktop external plugin profile', () => {
     expect(readFileSync(join(manager.paths.profile, 'pnpm-lock.yaml'), 'utf8')).toBe('user lockfile')
   })
 
-  it('does not re-enable a product bundle disabled by the user or recovery', async () => {
+  it('preserves sealed-product and third-party deactivation across native recovery', async () => {
     const { manager } = setup()
     writeFileSync(join(manager.runtime.dsh, 'package.json'), JSON.stringify({ dsh: { profile: { bundles: ['@kingsoftcloud/agentkit-studio'] } } }))
     await manager.applyRelease()
+    seedPlugin(manager)
     await manager.disableAllPlugins()
     await manager.applyRelease()
-    expect(readProfileManifest('dsh', manager.paths.profile).dsh?.profile?.bundles).not.toContain('@kingsoftcloud/agentkit-studio')
+    const bundles = readProfileManifest('dsh', manager.paths.profile).dsh?.profile?.bundles
+    expect(bundles).not.toContain('@kingsoftcloud/agentkit-studio')
+    expect(bundles).not.toContain('plugin')
     writeFileSync(join(manager.runtime.dsh, 'package.json'), JSON.stringify({ dsh: { profile: { bundles: ['@kingsoftcloud/agentkit-studio', 'new-product-bundle'] } } }))
     await manager.applyRelease()
-    const bundles = readProfileManifest('dsh', manager.paths.profile).dsh?.profile?.bundles
-    expect(bundles).toContain('new-product-bundle')
-    expect(bundles).not.toContain('@kingsoftcloud/agentkit-studio')
+    expect(readProfileManifest('dsh', manager.paths.profile).dsh?.profile?.bundles).toContain('new-product-bundle')
+  })
+
+  it('does not reselect a product explicitly removed from activation by the user', async () => {
+    const { manager } = setup()
+    writeFileSync(join(manager.runtime.dsh, 'package.json'), JSON.stringify({ dsh: { profile: { bundles: ['@kingsoftcloud/agentkit-studio'] } } }))
+    await manager.applyRelease()
+    const manifest = readProfileManifest('dsh', manager.paths.profile)
+    writeProfileManifest(manager.paths.profile, {
+      ...manifest,
+      dsh: {
+        ...manifest.dsh,
+        profile: {
+          ...manifest.dsh?.profile,
+          bundles: (manifest.dsh?.profile?.bundles ?? []).filter(name => name !== '@kingsoftcloud/agentkit-studio'),
+        },
+      },
+    })
+    await manager.applyRelease()
+    expect(readProfileManifest('dsh', manager.paths.profile).dsh?.profile?.bundles).not.toContain('@kingsoftcloud/agentkit-studio')
   })
 
   it('rejects malformed product activation history without changing the profile', async () => {
