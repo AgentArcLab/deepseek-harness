@@ -39,6 +39,7 @@ function setup(): { root: string; manager: DesktopProjectManager } {
   return { root, manager: new DesktopProjectManager(resolveDesktopPaths(join(root, '.dsh')), { dsh }) }
 }
 afterEach(() => {
+  vi.unstubAllEnvs()
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
 })
 
@@ -59,6 +60,34 @@ describe('desktop external plugin profile', () => {
     expect(readFileSync(join(manager.paths.profile, 'pnpm-lock.yaml'), 'utf8')).toBe('user lockfile')
     await manager.applyRelease()
     expect(JSON.parse(readFileSync(join(manager.paths.profile, 'package.json'), 'utf8'))).toEqual(manifest)
+  })
+
+  it('keeps sealed product bundles active without rewriting the installed profile package', async () => {
+    const { root, manager } = setup()
+    const product = '@kingsoftcloud/agentkit-studio'
+    writeFileSync(join(manager.runtime.dsh, 'package.json'), JSON.stringify({ dsh: { profile: { bundles: [product] } } }))
+    const bundled = join(manager.runtime.dsh, 'node_modules', product)
+    mkdirSync(bundled, { recursive: true })
+    writeFileSync(join(bundled, 'package.json'), JSON.stringify({ name: product, version: '9.0.0' }))
+    await manager.applyRelease()
+
+    const installed = join(manager.paths.profile, 'node_modules', product)
+    mkdirSync(installed, { recursive: true })
+    writeFileSync(join(installed, 'package.json'), JSON.stringify({ name: product, version: '1.0.0' }))
+    const profileManifest = join(manager.paths.profile, 'package.json')
+    const manifest = JSON.parse(readFileSync(profileManifest, 'utf8')) as { dependencies: Record<string, string> }
+    manifest.dependencies[product] = '1.0.0'
+    writeFileSync(profileManifest, JSON.stringify(manifest))
+
+    // Extra launch fields are inert: current profile composition never invokes a package manager.
+    const launchRuntime = { ...manager.runtime, pnpm: 'unused-pnpm', node: 'unused-node', nodeBin: 'unused-bin' }
+    vi.stubEnv('DSH_HOME', join(root, 'home'))
+    await new DesktopProjectManager(manager.paths, launchRuntime).applyRelease()
+
+    expect(readProfileManifest('dsh', manager.paths.profile).dsh?.profile?.bundles).toContain(product)
+    expect(readProfileManifest('dsh', manager.paths.profile).dependencies?.[product]).toBe('1.0.0')
+    expect(JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8'))).toMatchObject({ version: '1.0.0' })
+    expect(existsSync(join(root, 'home', 'bundled-plugins'))).toBe(false)
   })
 
   it('does not re-enable a product bundle disabled by the user or recovery', async () => {
