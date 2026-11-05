@@ -39,6 +39,7 @@ describe('macOS packaged updater configuration', () => {
     const paths = await fixture()
     expect(createMacOSAppUpdateConfig(update, 'deepseek-harness-updater')).toEqual({
       provider: 'generic',
+      useMultipleRangeRequest: false,
       url: update.publicUrl,
       channel: 'stable',
       updaterCacheDirName: 'deepseek-harness-updater',
@@ -62,6 +63,12 @@ describe('macOS packaged updater configuration', () => {
     await writeMacOSAppUpdateConfig(paths.resourcesDir, update, 'wrong-updater')
     await expect(verifyMacOSAppUpdateConfig(paths.appPath, update, 'deepseek-harness-updater'))
       .rejects.toThrow(/expected deepseek-harness-updater/u)
+  })
+
+  it('rejects the multipart Range default unsupported by KS3', async () => {
+    const paths = await fixture()
+    await writeFile(join(paths.resourcesDir, 'app-update.yml'), ['provider: generic', 'url: ' + update.publicUrl, 'channel: stable', 'updaterCacheDirName: fixture', 'useMultipleRangeRequest: true'].join('\n'))
+    await expect(verifyMacOSAppUpdateConfig(paths.appPath, update)).rejects.toThrow(/single byte ranges/u)
   })
 })
 

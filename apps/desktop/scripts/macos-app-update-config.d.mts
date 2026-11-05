@@ -7,6 +7,7 @@ export interface MacOSAppUpdateFeed {
 /** Packaged electron-updater configuration for macOS. */
 export interface MacOSAppUpdateConfig {
   readonly provider: 'generic'
+  readonly useMultipleRangeRequest: false
   readonly url: string
   readonly channel: 'nightly' | 'stable'
   readonly updaterCacheDirName: string
