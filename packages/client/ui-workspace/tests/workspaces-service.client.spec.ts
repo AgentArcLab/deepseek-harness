@@ -11,6 +11,7 @@ import type {
   IWorkspaces, WorkspaceId, WorkspaceSnapshot, WorkspaceView,
 } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { ClientRemote, DirectoryListing } from '@deepseek-ai/dsh-api-remotes/client'
+import { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import { RemoteError, SlotTestRuntime } from '@deepseek-ai/dsh-client-test-runtime'
 import type { RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -997,7 +998,7 @@ describe('UiWorkspaceService', () => {
 
   it('preserves the Agent preset, model and access mode when cancelling a Workspace', async () => {
     const current = summary('source', { blank: true, projectionValues: {
-      agentPreset: 'studio-test-preset', modelSelection: { next: { provider: 'gateway', model: 'chosen', reasoningEffort: 'high' }, lastUsed: null },
+      agentPreset: 'studio-test-preset', modelSelection: { next: { provider: 'gateway', model: 'chosen', reasoningEffort: ReasoningEffortId('high') }, lastUsed: null },
       permissions: { currentValue: 'read-only' },
     } })
     const b = bench({ workspaces: workspaceState([workspace('a', [current.id])]), sessions: sessionState([current]) })

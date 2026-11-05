@@ -1,3 +1,4 @@
+import { SHIPPED_LOCALE_IDS } from '../../../scripts/shipped-locales.ts'
 import { expect, it } from 'vitest'
 import { fileURLToPath } from 'node:url'
 import { createElectronBuilderConfig } from '../scripts/electron-builder-config.mjs'
@@ -9,7 +10,10 @@ it('product builds use the supplied icon in the macOS bundle and bundled resourc
   expect(config.mac.icon).toBe('/tmp/studio-icon.png')
   expect(config.asarUnpack).toContain('**/@openai/codex*/**/*')
   expect(config.extraResources).toContainEqual({ from: '/tmp/studio-icon.png', to: 'icon.png' })
-  expect(config.mac.extendInfo).toMatchObject({ CFBundleLocalizations: ['en', 'zh_CN'], NSMicrophoneUsageDescription: 'AgentKit Studio uses your microphone to transcribe speech into message drafts.' })
+  expect(config.mac.extendInfo).toMatchObject({
+    CFBundleLocalizations: SHIPPED_LOCALE_IDS.map(id => id === 'zh' ? 'zh_CN' : id),
+    NSMicrophoneUsageDescription: 'AgentKit Studio uses your microphone to transcribe speech into message drafts.',
+  })
 })
 it('uses the supplied product icon for the Windows bundle', () => {
   const config = createElectronBuilderConfig({

@@ -180,7 +180,7 @@ export function pluginRecordOf(event: SessionEvent): PluginRecord | undefined {
 function snapshotAppend(
   type: SessionEventType,
   data: SessionEventMap[SessionEventType] | undefined,
-  opts: (SurfaceIntent & { ignorable?: true }) | undefined,
+  opts: (Partial<SurfaceIntent> & { ignorable?: true }) | undefined,
   subject: string,
 ) {
   const surfaceOp = opts?.surfaceOp
@@ -373,7 +373,7 @@ export class Session implements SessionInterface {
   append(
     type: SessionEventType | readonly SessionEventInput[],
     data?: SessionEventMap[SessionEventType],
-    ...opts: [opts?: SurfaceIntent & { ignorable?: true }]
+    ...opts: [opts?: Partial<SurfaceIntent> & { ignorable?: true }]
   ): SessionEvent | readonly SessionEvent[] {
     if (typeof type !== 'string') return this.#appendEvents(type)
     this.publicationEntry()

@@ -1564,7 +1564,7 @@ export interface DesktopLocale {
 /** Resolve Electron's locale to one shipped Desktop dictionary. */
 export function resolveDesktopLocale(locale: string, productName = 'DeepSeek Harness'): DesktopLocale {
   const primary = locale.toLowerCase().split('-')[0]
-  const selected = primary !== undefined && Object.hasOwn(dictionaries, primary)
+  const selected: DesktopLocale = primary !== undefined && Object.hasOwn(dictionaries, primary)
     ? (() => { const id = primary as keyof typeof dictionaries; return { id: id === 'zh' ? 'zh-CN' : id, messages: dictionaries[id] } })()
     : { id: 'en' as const, messages: en }
   if (productName === 'DeepSeek Harness') return selected

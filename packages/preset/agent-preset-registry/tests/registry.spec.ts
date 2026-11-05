@@ -28,8 +28,8 @@ describe('declarative preset revisions', () => {
     await declare(ctx, { id: 'derived', plugins: rows })
     const original = await agentOn(ctx, 'original', 'standard')
     const derived = await agentOn(ctx, 'derived', 'derived')
-    expect(ctx.tools.schemas(original).map(row => row.name)).toEqual(['standard'])
-    expect(ctx.tools.schemas(derived).map(row => row.name)).toEqual(['derived'])
+    expect(ctx.tools.getAll(original).map(row => row.name)).toEqual(['standard'])
+    expect(ctx.tools.getAll(derived).map(row => row.name)).toEqual(['derived'])
     await expect(ctx.agentPresets.pluginsFor('missing')).rejects.toThrow('Unknown agent preset')
   })
 

@@ -24,6 +24,13 @@
     "type": "separator"
   },
   {
+    "label": "刷新页面",
+    "role": "reload"
+  },
+  {
+    "label": "重启应用与 Host"
+  },
+  {
     "role": "toggleDevTools",
     "label": "开发者工具"
   },
