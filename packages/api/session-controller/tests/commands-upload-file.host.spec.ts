@@ -3,7 +3,7 @@ import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { Context, FiberState } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
-import { MemorySessionDataService, createInboxStub, createLiveSession, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { MemorySessionDataService, createInboxStub, createLiveSession, createUnpublishedSession, replaySessionFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent, InboxTarget } from '@deepseek-ai/dsh-agent'
 import AttachmentStore from '@deepseek-ai/dsh-attachment'
 import type { AttachmentId } from '@deepseek-ai/dsh-attachment/types'
@@ -23,7 +23,7 @@ import type { FileUploadReceiptId } from '@deepseek-ai/dsh-client-file-upload/ty
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { ApiSessionAgentController } from '../src/agent.ts'
 import { SessionCommandController } from '../src/commands.ts'
-import type { SessionRequestId } from '../src/types.ts'
+import type { SessionRequestFingerprint, SessionRequestId } from '../src/types.ts'
 
 const SESSION = brandString<SessionId>('upload-session')
 const IMAGE_LIMITS: ImageAttachmentLimits = {
@@ -174,7 +174,99 @@ function promptRequest(content: Parameters<SessionCommandController['prompt']>[0
   }
 }
 
+function ownerPrompt(
+  controller: SessionCommandController,
+  request: Parameters<SessionCommandController['prompt']>[0],
+  sourceKind: 'user' | 'retry' = 'user',
+) {
+  return controller.prompt(request, { kind: sourceKind, rpcId: request.requestId,
+    ...(request.requestFingerprint === undefined ? {} : { requestFingerprint: request.requestFingerprint }) })
+}
+
 describe('Session file uploads', () => {
+  it.each([
+    { location: 'next-turn', sourceKind: 'user' },
+    { location: 'next-step', sourceKind: 'user' },
+    { location: 'restored', sourceKind: 'user' },
+    { location: 'restored', sourceKind: 'retry' },
+  ] as const)('checks request fingerprints against $location messages before admission ($sourceKind)', async ({ location, sourceKind }) => {
+    const { ctx, controller, agent, followup } = await uploadHarness()
+    try {
+      const request = {
+        ...promptRequest([{ type: 'text', text: 'question' }]),
+        requestFingerprint: 'payload-a' as SessionRequestFingerprint,
+      }
+      const message = createUserMessage({ content: [{ type: 'text', text: 'question' }], source: {
+        kind: sourceKind, rpcId: request.requestId, requestFingerprint: request.requestFingerprint,
+      } })
+      if (location === 'restored') {
+        agent.session.append('user/message', message, { surfaceOp: 'append' })
+        const replay = new Context()
+        onTestFinished(() => replay.fiber.dispose())
+        await replay.plugin(MemorySessionDataService)
+        const restored = replaySessionFixture(replay, {
+          id: agent.id, header: structuredClone(agent.session.header),
+          inheritedEventCount: agent.session.inheritedEventCount,
+          events: structuredClone(await agent.session.readEvents()), eventState: 'detached',
+        })
+        Object.assign(agent, { session: restored })
+      } else {
+        agent.session.append('agent/inbox/spliced', { target: location, start: 0, inserted: [message] })
+        agent.inbox.append(location, message)
+      }
+      await expect(ownerPrompt(controller, request, sourceKind)).resolves.toEqual({ accepted: true })
+      await expect(ownerPrompt(controller, promptRequest([{ type: 'text', text: 'question' }]), sourceKind)).rejects.toMatchObject({ code: 'session/request-conflict' })
+      await expect(ownerPrompt(controller, { ...request, requestFingerprint: 'payload-b' as SessionRequestFingerprint }, sourceKind)).rejects.toMatchObject({ code: 'session/request-conflict' })
+      expect(followup).not.toHaveBeenCalled()
+    } finally { await ctx.fiber.dispose() }
+  })
+
+  it('publishes the fingerprint with the admitted message and rejects a competing admission', async () => {
+    const { ctx, controller, agent, followup } = await uploadHarness()
+    try {
+      const first = { ...promptRequest([{ type: 'text', text: 'question' }]), requestFingerprint: 'payload-a' as SessionRequestFingerprint }
+      const results = await Promise.allSettled([
+        ownerPrompt(controller, first), ownerPrompt(controller, { ...first, requestFingerprint: 'payload-b' as SessionRequestFingerprint }),
+      ])
+      expect(results.map(result => result.status)).toEqual(['fulfilled', 'rejected'])
+      expect(results[1]).toMatchObject({ reason: { code: 'session/request-conflict' } })
+      expect(followup).toHaveBeenCalledOnce()
+      expect(agent.inbox.nextTurn[0]?.source).toEqual({ kind: 'user', rpcId: first.requestId, requestFingerprint: 'payload-a' })
+    } finally { await ctx.fiber.dispose() }
+  })
+
+  it.each(['user', 'retry'] as const)('keeps legacy %s prompts without fingerprints readable and refuses to invent their identity', async (sourceKind) => {
+    const { ctx, controller, agent, followup } = await uploadHarness()
+    try {
+      const request = promptRequest([{ type: 'text', text: 'legacy' }])
+      agent.session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'legacy' }], source: { kind: sourceKind, rpcId: request.requestId } }), { surfaceOp: 'append' })
+      await expect(ownerPrompt(controller, request, sourceKind)).resolves.toEqual({ accepted: true })
+      await expect(ownerPrompt(controller, { ...request, requestFingerprint: 'new-identity' as SessionRequestFingerprint }, sourceKind)).rejects.toMatchObject({ code: 'session/request-conflict' })
+      expect(followup).not.toHaveBeenCalled()
+    } finally { await ctx.fiber.dispose() }
+  })
+
+  it.each([
+    { outcome: 'claimed', sourceKind: 'user' },
+    { outcome: 'canceled', sourceKind: 'retry' },
+  ] as const)('preserves the accepted fingerprint after a queued prompt is $outcome ($sourceKind)', async ({ outcome, sourceKind }) => {
+    const { ctx, controller, agent, followup } = await uploadHarness()
+    try {
+      const request = { ...promptRequest([{ type: 'text', text: 'question' }]), requestFingerprint: 'payload-a' as SessionRequestFingerprint }
+      const message = createUserMessage({ content: [{ type: 'text', text: 'question' }], source: {
+        kind: sourceKind, rpcId: request.requestId, requestFingerprint: request.requestFingerprint,
+      } })
+      agent.session.append('agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [message] })
+      agent.session.append('agent/inbox/spliced', {
+        target: 'next-turn', start: 0, removedCount: 1, inserted: [],
+        ...(outcome === 'canceled' ? { outcome } : {}),
+      })
+      await expect(ownerPrompt(controller, request, sourceKind)).resolves.toEqual({ accepted: true })
+      await expect(ownerPrompt(controller, { ...request, requestFingerprint: 'payload-b' as SessionRequestFingerprint }, sourceKind)).rejects.toMatchObject({ code: 'session/request-conflict' })
+      expect(followup).not.toHaveBeenCalled()
+    } finally { await ctx.fiber.dispose() }
+  })
+
   it('registers an HTTP route bound to the upload service', async () => {
     const { uploadRoute } = await uploadHarness()
     await expect(uploadRoute(new Request('http://host/upload')))
