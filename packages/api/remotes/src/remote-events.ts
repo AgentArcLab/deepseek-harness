@@ -25,6 +25,7 @@ import type {} from '@deepseek-ai/dsh-web/types'
  * identity or none, and collection changes travel on follow streams instead.
  */
 export const API_REMOTE_FORWARDED_EVENTS = [
+  { event: 'agent-preset/catalog-changed', mode: 'emit' },
   { event: 'agent-preset/selected', mode: 'emit' },
   { event: 'approval/request', mode: 'waterfall' },
   { event: 'api-session/activity', mode: 'emit', resources: { session: (sessionId): SessionId => sessionId } },

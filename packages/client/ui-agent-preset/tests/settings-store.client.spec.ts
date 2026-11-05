@@ -5,7 +5,7 @@
  * preference through a narrow field writer in the same settings namespace.
  */
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { RemoteErrorCode } from '@deepseek-ai/dsh-api-remotes/client'
 import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
@@ -183,7 +183,7 @@ describe('the agent-preset roster store', () => {
     expect(state.error).toBe('host down')
   })
 
-  it('ignores a load while one is already in flight', async () => {
+  it('coalesces loads while one is already in flight', async () => {
     const writes: Recorded[] = []
     const controller = derivedController(fakeApi(
       [{ id: 'standard', isDefault: true }], { writes }))
@@ -191,6 +191,26 @@ describe('the agent-preset roster store', () => {
     await Promise.all([controller.load(), controller.load()])
 
     expect(controller.store.getSnapshot().status).toBe('ready')
+  })
+
+  it('re-reads a stale roster when a preset arrives during the first read', async () => {
+    const gate = Promise.withResolvers<undefined>()
+    let reads = 0
+    const ctx = fakeRoster([])
+    vi.spyOn(ctx.remote.agentPresets, 'list').mockImplementation(async () => {
+      const initial = reads++ === 0
+      if (initial) await gate.promise
+      return { ok: true as const, value: { presets: initial ? [] : [
+        { id: 'restored', name: 'Restored Agent', isDefault: false },
+      ] } }
+    })
+    const controller = derivedController(ctx)
+    const first = controller.load()
+    const invalidation = controller.load()
+    gate.resolve(undefined)
+    await Promise.all([first, invalidation])
+    expect(controller.store.getSnapshot().options).toEqual([{ id: 'restored', name: 'Restored Agent' }])
+    expect(reads).toBe(2)
   })
 
 })

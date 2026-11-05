@@ -83,6 +83,11 @@ declare module '@deepseek-ai/dsh-session-projection/types' {
 declare module '@deepseek-ai/cordis' {
   interface Events {
     /**
+     * A declaration finished activation or was removed; roster consumers re-read.
+     * @mode emit
+     */
+    'agent-preset/catalog-changed'(): void
+    /**
      * One session committed a different agent preset to its durable log.
      * Consumers invalidate only state derived from that session's composition.
      * @mode emit

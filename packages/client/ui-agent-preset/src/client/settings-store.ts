@@ -143,6 +143,8 @@ const INITIAL: AgentPresetSettingsState = {
 export class AgentPresetSettingsController {
   /** Roster snapshot the renderer subscribes to. */
   readonly store: SnapshotStore<AgentPresetSettingsState> = createSnapshotStore(INITIAL)
+  private active: Promise<void> | undefined
+  private invalidated = false
 
   /**
    * @param ctx - the browser plugin context (the roster read).
@@ -161,7 +163,24 @@ export class AgentPresetSettingsController {
    * surfaces report `unavailable` and render nothing.
    * @returns once the snapshot reflects the host.
    */
-  async load(): Promise<void> {
+  load(): Promise<void> {
+    this.invalidated = true
+    if (this.active !== undefined) return this.active
+    this.active = this.drain().finally(() => { this.active = undefined })
+    return this.active
+  }
+
+  private async drain(): Promise<void> {
+    while (this.takeInvalidation()) await this.read()
+  }
+
+  private takeInvalidation(): boolean {
+    const pending = this.invalidated
+    this.invalidated = false
+    return pending
+  }
+
+  private async read(): Promise<void> {
     const roster = await beginRosterRead(this.ctx, this.store)
     if (roster === undefined) return
     const { presets } = roster
