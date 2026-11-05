@@ -1865,6 +1865,57 @@ describe('workspace context request injection', () => {
     expect(AgentInstructions.inject).toEqual(['agents', 'workingDirectory'])
   })
 
+  it('refreshes external workspace observations through the same durable instruction projection', async () => {
+    const root = await tempRepo(), home = await tempRepo(), ctx = new Context()
+    try {
+      await mkdir(join(root, '.git'), { recursive: true })
+      await write(join(root, 'AGENTS.md'), 'root rule')
+      await write(join(root, 'pkg/AGENTS.md'), 'nested rule')
+      await write(join(root, 'other/AGENTS.md'), 'post-step rule')
+      pinHarnessHome(home)
+      const fiber = await mountAgentInstructions(ctx, { maxBytes: 65536 })
+      const agent = await stubAgent(root)
+      await composeBaselinePrefix(ctx, agent)
+      const notify = (name: string, args: unknown, isError = false, signal = testToolSignal): void => {
+        ctx.emit('tools/result', stubToolExecution({ callId: brandString<ToolCallId>('configured-touch'), name,
+          arguments: args, agent, signal }), { content: [{ type: 'text', text: 'result' }], isError, value: null })
+      }
+      notify('read_workspace_file', { path: 'pkg/file.ts' }, true)
+      notify('read_workspace_file', { path: 'pkg/file.ts' }, false, AbortSignal.abort())
+      notify('unmapped_file_tool', { path: 'pkg/file.ts' })
+      notify('read_workspace_file', { file_path: 'pkg/file.ts' })
+      await syncAgentInstructions(ctx, agent)
+      expect(agent.inbox.nextStep).toEqual([])
+
+      const turnStart = agent.session.append('turn/start', { turn: 1 })
+      ctx.emit('session/event', agent.session, turnStart)
+      const stepStart = agent.session.append('step/start', { turn: 1, step: 1 })
+      ctx.emit('session/event', agent.session, stepStart)
+      agentEvents(ctx, agent).emit('agent-instructions/touch', { paths: [join(root, 'pkg/file.ts'), join(root, 'pkg/file.ts')] })
+      await syncAgentInstructions(ctx, agent)
+      expect(agent.inbox.nextStep).toEqual([])
+      const stepEnd = agent.session.append('step/end', { turn: 1, step: 1 })
+      ctx.emit('session/event', agent.session, stepEnd)
+      const update = await syncedAgentInstructions(ctx, agent)
+      expect(blocksText(update.content)).toContain('nested rule')
+      expect(update.source).toMatchObject({ kind: 'agent-instructions', changes: [{ path: join('pkg', 'AGENTS.md') }] })
+      await appendAdditionalContexts(ctx, agent)
+
+      agentEvents(ctx, agent).emit('agent-instructions/touch', { paths: [join(root, 'other/file.ts')] })
+      const postStep = await syncedAgentInstructions(ctx, agent)
+      expect(blocksText(postStep.content)).toContain('post-step rule')
+      await appendAdditionalContexts(ctx, agent)
+      await fiber.dispose()
+      agentEvents(ctx, agent).emit('agent-instructions/touch', { paths: [join(root, 'other/another.ts')] })
+      expect(agent.inbox.nextStep).toEqual([])
+    } finally {
+      vi.unstubAllEnvs()
+      await ctx.fiber.dispose()
+      await rm(root, { recursive: true, force: true })
+      await rm(home, { recursive: true, force: true })
+    }
+  })
+
   it('does not inject baseline context when no filesystem provider is present', async () => {
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)

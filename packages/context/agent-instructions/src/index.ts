@@ -14,6 +14,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { isDeepStrictEqual } from 'node:util'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import type { Scoped } from '@deepseek-ai/dsh-scope'
 import type { Session, UserMessage } from '@deepseek-ai/dsh-session'
 import type { ToolExecution, ToolExecutionResult, ToolExecutionToken } from '@deepseek-ai/dsh-tools'
 import { Config, resolveConfig, workspaceBaselineIdentity, type ResolvedConfig } from './config.ts'
@@ -73,6 +74,19 @@ function sameContextPayload(left: UserMessage, right: UserMessage): boolean {
 }
 
 const FILE_TOUCH_TOOL_NAMES = new Set(['read', 'write', 'edit'])
+
+declare module '@deepseek-ai/cordis' {
+  interface Events {
+    /**
+     * Observe successful filesystem paths from an external execution owner.
+     * The caller supplies paths in this Agent's workspace, after its tool policies.
+     * Projection waits for the enclosing durable step and enters through pre-step.
+     * @mode emit
+     * @param payload - Session owner and successfully observed paths; absolute paths preserve execution location.
+     */
+    'agent-instructions/touch'(this: Scoped<Agent>, payload: { agent: Agent; paths: readonly string[] }): void
+  }
+}
 
 function filePathFromExecution(exec: ToolExecution): string | undefined {
   if (!FILE_TOUCH_TOOL_NAMES.has(exec.name)) return undefined
@@ -318,6 +332,10 @@ export function apply(ctx: Context, config: Config): void {
     if (pending === undefined) stepTouches.set(session, [touch])
     else pending.push(touch)
   }
+
+  ctx.on('agent-instructions/touch', ({ agent, paths }) => {
+    for (const path of new Set(paths)) projectTouch({ agent, path })
+  })
 
   ctx.on('session/event', (session, event) => {
     if (event.type !== 'step/end') return
