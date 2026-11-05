@@ -87,6 +87,16 @@ it('does not enable Studio single range from the product title alone', () => {
   expect(config.publish?.[0]).not.toHaveProperty('useMultipleRangeRequest')
 })
 
+it('packages the product tray icon independently of the application icon', () => {
+  const config = createElectronBuilderConfig({
+    DSH_DESKTOP_APP_ID: 'com.kingsoftcloud.agentkit-studio', DSH_DESKTOP_UNSIGNED: '1',
+    DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN: 'https://policy.example.com',
+    DSH_DESKTOP_MANDATORY_UPDATE_CONFIG: JSON.stringify({ allowedAuthOrigins: ['https://login.example.com'] }),
+    DSH_DESKTOP_PRODUCT_TRAY_ICON: '/product/nexus-tray.ico',
+  }, 'win32', 'x64')
+  expect(config.extraResources.find(resource => resource.to === 'tray.ico')?.from).toBe('/product/nexus-tray.ico')
+})
+
 async function fixture(external: boolean) {
   const root = await mkdtemp(join(tmpdir(), 'windows-asar-'))
   roots.push(root)

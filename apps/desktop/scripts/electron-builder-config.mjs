@@ -110,6 +110,7 @@ export function createElectronBuilderConfig(
   const productVersion = JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')).version
   const productName = env.DSH_CLIENT_TITLE?.trim() || 'DeepSeek Harness'
   const productIcon = env.DSH_DESKTOP_PRODUCT_ICON?.trim()
+  const productTrayIcon = env.DSH_DESKTOP_PRODUCT_TRAY_ICON?.trim()
   const buildVersion = resolveDesktopBuildVersion(env, productVersion)
   const packaged = resolveDesktopBuildCommit(env)
   return {
@@ -172,7 +173,7 @@ export function createElectronBuilderConfig(
       { from: buildPaths.runtime, to: 'runtime' },
       { from: productIcon || fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)), to: 'icon.png' },
       // Windows tray bitmaps; macOS keeps the Dock and ships no menu bar icon.
-      ...(packagesWindows ? [{ from: fileURLToPath(new URL('../resources/tray-windows.ico', import.meta.url)), to: 'tray.ico' }] : []),
+      ...(packagesWindows ? [{ from: productTrayIcon || fileURLToPath(new URL('../resources/tray-windows.ico', import.meta.url)), to: 'tray.ico' }] : []),
     ],
     mac: {
       icon: productIcon || fileURLToPath(new URL('../resources/icon-macos.png', import.meta.url)),
