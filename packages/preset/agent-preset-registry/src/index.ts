@@ -1,6 +1,7 @@
 /** Declarative Agent capability sets, activation and session binding. */
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { Context, Service } from '@deepseek-ai/cordis'
+import { clone } from '@deepseek-ai/cosmokit'
 import z from '@deepseek-ai/schemastery'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { bindScopeParent, createScope, scopeOf, scopeParentOf, type Scope, type ScopeKey, type ScopeParentBinding } from '@deepseek-ai/dsh-scope'
@@ -237,6 +238,20 @@ export class AgentPresetRegistry extends TypertRemoteService {
       { agentPreset: wanted, available: [...this.definitions.keys()] })
     const broken = await this.diagnostic(record)
     return { id: wanted, ...(broken === undefined ? {} : { broken }) }
+  }
+
+  /** Snapshot a usable preset's declared rows for a derived local composition.
+   * The registry owns validation and preserves Loader expressions and group isolation.
+   * @param id Existing base preset identity.
+   * @returns Independent rows; editing them cannot change the registered base.
+   */
+  async pluginsFor(id: string): Promise<PresetDefinition['plugins']> {
+    const record = this.definitions.get(id)
+    if (record === undefined) throw new RemoteError('agent-preset/not-found', `Unknown agent preset: ${id}`,
+      { agentPreset: id, available: [...this.definitions.keys()] })
+    const broken = await this.diagnostic(record)
+    if (broken !== undefined) throw new RemoteError('agent-preset/invalid', broken, { agentPreset: id, reason: broken })
+    return clone(record.config.plugins)
   }
 
   /** Read one declaration's child plugin list as YAML, for viewing only.
