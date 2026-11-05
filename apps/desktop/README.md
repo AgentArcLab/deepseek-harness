@@ -385,6 +385,8 @@ Native original-file operations accept only the trusted application frame. Compl
 
 An unpackaged Electron process uses `.desktop-build/development/project` under its application directory as its development project. `DSH_DESKTOP_PNPM_ENTRY` and `DSH_DESKTOP_DSH_DIR` are optional overrides with application-path defaults. `DSH_DESKTOP_PRIMARY_RUNTIME_DIR` is required for every unpackaged launch: the development launchers (`dev:desktop`, `start:desktop`, and the workspace-update qualification runner) set it to the primary-runtime directory of the target they prepared, and a launch without it fails with the fatal startup dialog. The launcher must set it because the shell cannot derive that directory from `process.arch`: the build target fixes Windows to x64 while the host may be arm64. Packaged applications ignore these variables, resolve signed resources from `process.resourcesPath`, and use the managed Desktop profile.
 
+`DSH_DESKTOP_WEB_PORT` selects the local web server port for packaged and unpackaged Desktop launches. It accepts a decimal integer from `0` through `65535`; `0` lets the OS select an available port so isolated instances can run together. Invalid or empty values fail startup. When omitted, the OS selects an available loopback port. This setting does not change profile or user-data directories.
+
 <a id="known-limitations"></a>
 
 ## Known limitations

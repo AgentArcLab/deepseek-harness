@@ -385,6 +385,8 @@ node apps/desktop/node_modules/pnpm/bin/pnpm.mjs --dir apps/desktop run test:upd
 
 未打包的 Electron 进程使用应用目录下的 `.desktop-build/development/project` 作为开发项目。`DSH_DESKTOP_PNPM_ENTRY` 和 `DSH_DESKTOP_DSH_DIR` 是带应用路径默认值的可选覆盖项。每次未打包启动都必须设置 `DSH_DESKTOP_PRIMARY_RUNTIME_DIR`：开发启动器（`dev:desktop`、`start:desktop` 及工作区更新验证运行器）会把它设置为自己已准备目标的 primary-runtime 目录；缺少该变量的启动会以致命启动对话框失败。启动器必须设置它，因为壳无法从 `process.arch` 推导该目录：构建目标将 Windows 固定为 x64，而宿主可能是 arm64。打包应用会忽略这些变量，从 `process.resourcesPath` 解析签名资源，并使用受管 Desktop profile。
 
+`DSH_DESKTOP_WEB_PORT` 为打包及未打包的 Desktop 启动选择本地 Web 服务端口。它接受 `0` 至 `65535` 的十进制整数；`0` 让操作系统分配可用端口，使隔离实例可以同时运行。无效值或空值会使启动失败。省略时，操作系统选择可用的回环端口。此设置不改变 Profile 或用户数据目录。
+
 <a id="known-limitations"></a>
 
 ## 已知限制
