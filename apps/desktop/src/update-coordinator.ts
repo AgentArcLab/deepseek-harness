@@ -13,6 +13,7 @@ import type { DesktopUpdateChannel } from './update-channel.ts'
 import type { DesktopUpdateConfigVersion } from './update-settings.ts'
 import { selectUpdateChannel } from './updates/electron-updater/channel.ts'
 import { discardDesktopUpdate } from './updates/electron-updater/discard.ts'
+import { discardFullUpdateBlockmaps } from './mac-full-update-cache.ts'
 
 const { autoUpdater } = electronUpdater
 
@@ -39,6 +40,7 @@ export class DesktopUpdateCoordinator {
 
   private readonly onDownloaded = (info: UpdateInfo): void => {
     if (this.downloadGeneration !== this.generation || this.downloadOperation === undefined || info.version !== this.candidate) return
+    discardFullUpdateBlockmaps(info)
     this.release = { kind: 'downloaded', version: info.version }
   }
 
