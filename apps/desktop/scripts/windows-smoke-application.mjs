@@ -1,5 +1,5 @@
 /** Exercise the signed Windows app at an install-sized path, away from deep build directories. */
-import { cp, mkdtemp, rm } from 'node:fs/promises'
+import { cp, mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -11,7 +11,9 @@ import { join } from 'node:path'
  * @returns {Promise<T>} Acceptance result after teardown.
  */
 export async function withWindowsSmokeApplication(application, action) {
-  const root = await mkdtemp(join(tmpdir(), 'dsh-app-'))
+  // Windows TEMP can use an 8.3 alias while runtime peer resolution uses its long path.
+  // Pass one canonical installation path to Electron so module identities remain shared.
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-app-')))
   try {
     const installed = join(root, 'app')
     // LibreOffice's native directory enumeration still observes MAX_PATH.
