@@ -149,6 +149,39 @@
    Overflow-driven degradation, no breakpoint: the label shrinks with an
    ellipsis down to nothing, so folder and chevron always sit snug against
    whatever text remains — full text, ellipsized text, or none. */
+.workspaceGroup {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 360px;
+}
+
+.clearWorkspace {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  margin-left: 6px;
+  border: none;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--dsw-alias-label-secondary);
+  color: var(--dsw-alias-label-primary-foreground);
+  cursor: pointer;
+}
+
+.clearWorkspace:hover {
+  background: var(--dsw-alias-label-primary);
+}
+
+.clearWorkspace:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
 .workspace {
   display: inline-flex;
   align-items: center;

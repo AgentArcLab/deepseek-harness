@@ -39,7 +39,7 @@ export function ConversationContent(props: ConversationContentProps) {
   const composerBlock = useComposerBlock(block => block)
 
   const [pickerOpen, setPickerOpen] = useState(false)
-  const [pendingWorkspaceId, setPendingWorkspaceId] = useState<WorkspaceId | undefined>()
+  const [pendingWorkspaceId, setPendingWorkspaceId] = useState<WorkspaceId | null | undefined>()
   const pickerAnchor = useRef<HTMLButtonElement>(null)
 
   // Publishes the two live measurements floating View chrome reads off the
@@ -101,8 +101,9 @@ export function ConversationContent(props: ConversationContentProps) {
   // workspace disappears from a ready list (deleted from the sidebar).
   useEffect(() => {
     if (pendingWorkspaceId === undefined) return
-    if (sessionWorkspace?.workspaceId === pendingWorkspaceId
-      || (workspaces.phase === 'ready' && pendingWorkspace === undefined)) {
+    if ((pendingWorkspaceId === null && sessionWorkspace === undefined)
+      || sessionWorkspace?.workspaceId === pendingWorkspaceId
+      || (pendingWorkspaceId !== null && workspaces.phase === 'ready' && pendingWorkspace === undefined)) {
       setPendingWorkspaceId(undefined)
     }
   }, [pendingWorkspaceId, sessionWorkspace?.workspaceId, workspaces.phase, pendingWorkspace])
@@ -120,7 +121,7 @@ export function ConversationContent(props: ConversationContentProps) {
   //      placeholder, never the deleted folder's name via cwd.
   // A title still automatic reads in the reader's language, matching the
   // sidebar row the same Workspace has there.
-  const storedChipTitle = pendingWorkspace?.title
+  const storedChipTitle = pendingWorkspaceId === null ? undefined : pendingWorkspace?.title
     ?? (sessionId === undefined
       ? undefined
       : sessionWorkspace?.title
@@ -132,6 +133,15 @@ export function ConversationContent(props: ConversationContentProps) {
     : workspaceDisplayTitle(storedChipTitle, t('workspace.defaultName'))
 
   const toggleWorkspacePicker = useCallback((): void => { setPickerOpen(open => !open) }, [])
+  const clearWorkspace = props.onWorkspaceCleared
+  const handleClearWorkspace = useCallback((): void => {
+    if (clearWorkspace === undefined) return
+    setPickerOpen(false)
+    setPendingWorkspaceId(null)
+    void clearWorkspace(sessionId, moveDraft).catch(() => {
+      setPendingWorkspaceId(current => current === null ? undefined : current)
+    })
+  }, [clearWorkspace, sessionId, moveDraft])
   const heroWorkspaceRow = (
     <div className={css.heroWorkspaceRow}>
       <WorkspaceChip
@@ -139,6 +149,7 @@ export function ConversationContent(props: ConversationContentProps) {
         label={chipTitle}
         menuOpen={pickerOpen}
         onClick={toggleWorkspacePicker}
+        onClear={clearWorkspace === undefined ? undefined : handleClearWorkspace}
         t={t}
       />
       {renderSlot('conversation.hero.workspace', {

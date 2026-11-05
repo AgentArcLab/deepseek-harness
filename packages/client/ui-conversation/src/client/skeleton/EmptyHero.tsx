@@ -4,7 +4,8 @@
 import { useState } from 'react'
 import type { ReactNode, Ref } from 'react'
 import {
-  FISH_LOGO_PATH, FISH_LOGO_VIEWBOX, IconChevronDownOutlineRegular, IconFolderCloseRegular, IconFolderOpenRegular,
+  FISH_LOGO_PATH, FISH_LOGO_VIEWBOX, IconChevronDownOutlineRegular, IconCloseOutlineRegular,
+  IconFolderCloseRegular, IconFolderOpenRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { workspaceTitleOf } from '@deepseek-ai/dsh-util-workspace-path'
 import type { ConversationContentProps } from '../contract/slots.ts'
@@ -33,31 +34,46 @@ export function workspaceLabel(cwd: string): string {
  * @param props.label - chip label (see {@link workspaceLabel}); omitted → placeholder.
  * @param props.menuOpen - menu expansion echo.
  * @param props.onClick - menu toggle.
- * @returns the chip button element.
+ * @param props.onClear - cancel the chosen Workspace before the first message.
+ * @returns the selector and its separate accessible clear button.
  */
-export function WorkspaceChip({ buttonRef, label, menuOpen = false, onClick, t }: {
+export function WorkspaceChip({ buttonRef, label, menuOpen = false, onClick, onClear, t }: {
   buttonRef?: Ref<HTMLButtonElement>
   label?: string | undefined
   menuOpen?: boolean
   onClick?: () => void
+  onClear?: () => void
   t: HeroTranslate
 }) {
   return (
-    <button
-      ref={buttonRef}
-      type="button"
-      className={css.workspace}
-      aria-label={t('hero.chooseWorkspace')}
-      aria-haspopup="menu"
-      aria-expanded={menuOpen}
-      onClick={onClick}
-    >
-      {label === undefined
-        ? <IconFolderCloseRegular className={css.folder} size={16} />
-        : <IconFolderOpenRegular className={css.folder} size={16} />}
-      <span className={css.workspaceLabel}>{label ?? t('hero.chooseWorkspace')}</span>
-      <IconChevronDownOutlineRegular className={css.chevron} size={12} />
-    </button>
+    <span className={css.workspaceGroup}>
+      {label !== undefined && onClear !== undefined && (
+        <button
+          type="button"
+          className={css.clearWorkspace}
+          aria-label={t('hero.clearWorkspace')}
+          title={t('hero.clearWorkspace')}
+          onClick={onClear}
+        >
+          <IconCloseOutlineRegular size={12} />
+        </button>
+      )}
+      <button
+        ref={buttonRef}
+        type="button"
+        className={css.workspace}
+        aria-label={t('hero.chooseWorkspace')}
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        onClick={onClick}
+      >
+        {label === undefined
+          ? <IconFolderCloseRegular className={css.folder} size={16} />
+          : <IconFolderOpenRegular className={css.folder} size={16} />}
+        <span className={css.workspaceLabel}>{label ?? t('hero.chooseWorkspace')}</span>
+        <IconChevronDownOutlineRegular className={css.chevron} size={12} />
+      </button>
+    </span>
   )
 }
 

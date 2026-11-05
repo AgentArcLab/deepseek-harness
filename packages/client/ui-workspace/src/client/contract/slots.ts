@@ -304,9 +304,9 @@ export type WorkspaceBrowserInjected = {
   /**
    * Create a fresh Session, or preserve a reusable blank with explicit draft options.
    * Without an explicit Workspace, inherit the current Session Workspace,
-   * then the recent Workspace, or clear into the New Session view.
+   * then the recent Workspace, or clear into the New Session view. Pass null to create an ungrouped Session.
    */
-  startSession: (workspaceId?: WorkspaceId, options?: StartSessionOptions) => void
+  startSession: (workspaceId?: WorkspaceId | null, options?: StartSessionOptions) => void
   /** Open a real Session. */
   open: (sessionId: SessionId) => void
   /**

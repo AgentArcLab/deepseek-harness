@@ -495,10 +495,21 @@ export type WorkspaceSessionAdopter = (sessionId: SessionId) => void
  */
 export type WorkspaceSelectedHandler = (workspaceId: WorkspaceId, adopt: WorkspaceSessionAdopter) => Promise<void>
 
+/**
+ * Clears the Hero's Workspace by opening a new ungrouped Session and adopting the displayed draft. `settingsFrom`
+ * names the blank Session whose preset, model, and access mode carry over; undefined creates with the Host defaults.
+ */
+export type WorkspaceClearedHandler = (
+  settingsFrom: SessionId | undefined,
+  adopt: WorkspaceSessionAdopter,
+) => Promise<void>
+
 /** Business callbacks injected into the main Conversation shell. */
 export interface ConversationShellInjected {
   /** Open the Workspace's blank Session as the main Session. */
   openWorkspace: WorkspaceSelectedHandler
+  /** Clear the Workspace and open an ungrouped Session as the main Session. */
+  clearWorkspace: WorkspaceClearedHandler
 }
 
 /** Business callbacks injected into the shared Conversation content. */
@@ -741,6 +752,8 @@ export interface ConversationContentInputProps {
   hero: boolean
   /** What a Workspace picked in the Hero does in this occurrence; the main occurrence opens it as the main Session. */
   onWorkspaceSelected: WorkspaceSelectedHandler
+  /** Clear the Workspace in the main occurrence. Embedded occurrences omit this callback and its clear button. */
+  onWorkspaceCleared?: WorkspaceClearedHandler | undefined
   /** Text the blank-session Hero shows instead of its default headline and preview badge. */
   headline?: string | undefined
 }

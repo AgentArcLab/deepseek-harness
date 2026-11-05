@@ -149,7 +149,7 @@ const NS = 'workspace'
  * and reloads with it.
  */
 export const inject = ['contextMenus',
-  'slots', 'sessions', 'workspaces', 'locale', 'remote', 'remote.directoryPicker', 'layout', 'shortcuts', 'remoteAccess',
+  'slots', 'sessions', 'workspaces', 'locale', 'remote', 'remote.session', 'remote.commands', 'remote.directoryPicker', 'layout', 'shortcuts', 'remoteAccess',
   'uiSession', 'uiSession.sessionStatus',
 ]
 
@@ -174,6 +174,8 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
   const notify = (toast: RowToast): void => { rowToast.set({ ...toast, seq: ++toastSeq }) }
   const uiWorkspace = new UiWorkspaceService(
     ctx, ctx.remote.directoryPicker, workspaces, sessions, viewInstance.actions, notify, config.recentViewLimit,
+    input => ctx.remote.session.selectModel(input),
+    (sessionId, input, attachments) => ctx.remote.commands.execute(sessionId, input, attachments),
   )
   ctx.slots.provideRoot({
     hooks: { workspaces: workspaces.list },

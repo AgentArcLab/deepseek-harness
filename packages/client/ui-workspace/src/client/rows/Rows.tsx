@@ -137,13 +137,13 @@ type ProjectRowItemProps = {
   newShortcut?: ShortcutCatalogEntry | undefined
   containsCurrentDescendant?: boolean
   onToggle: () => void
-  onCreate: (workspaceId: WorkspaceId) => void
+  onCreate: (workspaceId: WorkspaceId | null) => void
   /** Present only for real Workspace rows in the grouped view. */
   drag?: WorkspaceRowDragProps | undefined
   /** Host account home; POSIX home-rooted hover paths display as `~`. */
   home?: string | undefined
   t: RowTranslate
-} & Pick<WorkspaceBrowserProps, 'useWorkspaceAccess' | 'renderFactorySlot' | 'useContextMenuOpener' | 'useContextMenu'>
+} & Pick<WorkspaceBrowserProps, 'useRemoteAccess' | 'useWorkspaceAccess' | 'renderFactorySlot' | 'useContextMenuOpener' | 'useContextMenu'>
 
 /** The header actions one row offers; an absent create offers no New Session button. */
 interface ProjectRowActions {
@@ -155,14 +155,15 @@ interface ProjectRowActions {
  * Project (workspace) header row: folder + title;
  * hover reveals the chevron and, on a real Workspace, the create button;
  * dwelling on a real Workspace shows its hover card. The ungrouped bucket
- * has neither, because it has no backing Workspace to start a Session in.
+ * offers creation only through the global Session access answer and has no
+ * Workspace menu, drag, or hover card.
  * `containsCurrent` arrives on the node (derivation fact, no renderer scan).
- * Create and drag follow the Workspace access snapshot. Menu providers own
- * their access checks; the ungrouped bucket has no Workspace menu.
+ * Create and drag follow their respective access snapshots. Menu providers own
+ * their access checks.
  * @param props.group - derived group node.
  * @param props.containsCurrentDescendant - highlight an ancestor even when its subtree is collapsed.
  * @param props.onToggle - expand/collapse the group.
- * @param props.onCreate - start a frontend Session inside the given Workspace.
+ * @param props.onCreate - start a Session in a real Workspace, or an ungrouped Session for null.
  * @param props.drag - optional workspace-row drag wiring.
  * @param props.home - host account home for POSIX hover-path abbreviation.
  * @param props.t - the browser root's locale seat.
@@ -175,9 +176,10 @@ export function ProjectRowItem(props: ProjectRowItemProps) {
     : <WorkspaceProjectRow {...props} workspaceId={workspaceId} />
 }
 
-/** The ungrouped bucket's header: no backing Workspace to start a Session in or reorder. */
+/** The ungrouped bucket's header: global Session creation is independent of a Workspace resource. */
 function UngroupedProjectRow(props: ProjectRowItemProps) {
-  return <ProjectRow {...props} actions={{ reorder: false }} />
+  const create = props.useRemoteAccess('session/create')
+  return <ProjectRow {...props} actions={{ create: create ? () => { props.onCreate(null) } : undefined, reorder: false }} />
 }
 
 /** A real Workspace's header: every action asks that Workspace's resource. */

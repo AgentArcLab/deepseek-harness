@@ -96,7 +96,7 @@ export type {
   HeroAgentPresetOwnerProps, HeroBrandMarkOwnerProps, HeroFrameOwnerProps, InputControlOwnerProps, InputPlaceholderOwnerProps, InputZone,
   MessageImageLabels, MessageImageLoader, MessageImageSource, MessageImagesContentInput, MessageImagesOwnerProps, UseConversation,
   UserTextInput, UserTextInjected, UserTextNodeOwnerProps, UserTextNodeProps,
-  WorkspaceSelectedHandler, WorkspaceSessionAdopter,
+  WorkspaceClearedHandler, WorkspaceSelectedHandler, WorkspaceSessionAdopter,
   UseConversationViews,
 } from './contract/slots.ts'
 export type {

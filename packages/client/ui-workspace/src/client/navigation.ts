@@ -47,7 +47,7 @@ export interface UiWorkspace {
   openSession(target: SessionTarget): void
   /**
    * Connect a Workspace and open its Session unless a later navigation supersedes it.
-   * @param workspaceId - target Workspace.
+   * @param workspaceId - target Workspace; null opens a new ungrouped Session.
    * @param beforeOpen - optional synchronous preparation for the selected Session,
    * skipped after supersession; a throw aborts the open and releases the retained reference.
    * @param options - choices for the Session the connection creates or reuses.
@@ -56,9 +56,9 @@ export interface UiWorkspace {
    * notice unless a later navigation or disposal superseded the request.
    */
   openWorkspace(
-    workspaceId: WorkspaceId,
+    workspaceId: WorkspaceId | null,
     beforeOpen?: (sessionId: SessionId) => void,
-    options?: Pick<StartSessionOptions, 'agentPreset'>,
+    options?: Pick<StartSessionOptions, 'agentPreset'> & { readonly settingsFrom?: SessionId },
   ): Promise<void>
   /**
    * Fork a Session without changing the current selection.
@@ -83,14 +83,14 @@ export interface UiWorkspace {
    */
   connectWorkspace(workspaceId: WorkspaceId, options?: Pick<StartSessionOptions, 'agentPreset'>): Promise<SessionId>
   /**
-   * Open the Workspace blank `connectWorkspace` resolves, so New Session returns to that blank's
-   * unsent draft. A creation the Host refuses is shown through the Workspace notice and leaves the
-   * selection as it was.
-   * @param workspaceId - explicit target; absent inherits the current or most recent Workspace.
-   * @param options - initial content, the blank's preset, and `whenDraftExists`, which decides
-   * whether existing text or attachments are kept, replaced, or followed by the prompt.
+   * Open the Workspace blank `connectWorkspace` resolves, or create an ungrouped Session when `workspaceId` is null,
+   * so New Session returns to that blank's unsent draft. A creation the Host refuses is shown through the Workspace notice
+   * and leaves the selection as it was.
+   * @param workspaceId - explicit target; null creates an ungrouped Session; absent inherits the current or most recent Workspace.
+   * @param options - initial content, the blank's preset, and `whenDraftExists`, which decides whether
+   * existing text or attachments are kept, replaced, or followed by the prompt.
    */
-  startSession(workspaceId?: WorkspaceId, options?: StartSessionOptions): void
+  startSession(workspaceId?: WorkspaceId | null, options?: StartSessionOptions): void
   /**
    * Archive a Session and clear it when it is the current selection.
    * @param sessionId - Session to archive.
@@ -195,6 +195,8 @@ class UiWorkspaceService extends Service implements UiWorkspace {
    * @param notify - show one notice through the Workspace notice channel.
    * @param recentViewLimit - Host-synced count of recently viewed Sessions needing no attention kept
    * besides the main-view Session; absent until a value arrives, and followed while it changes.
+   * @param selectModel - restore the source blank's model on a newly created ungrouped Session.
+   * @param executeCommand - restore a named access mode on the new ungrouped Session.
    */
   constructor(
     ctx: Context,
@@ -204,6 +206,8 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     private readonly view: Pick<WorkspaceViewStoreActions, 'pinSessionOrder' | 'placeForkOrder'>,
     private readonly notify: (toast: RowToast) => void,
     recentViewLimit: ObservableSnapshot<number | undefined>,
+    private readonly selectModel: ClientRemote['session']['selectModel'],
+    private readonly executeCommand: ClientRemote['commands']['execute'],
   ) {
     super(ctx, 'uiWorkspace')
     this.recentViews = new RecentSessionViews(sessions, workspaces, ctx.uiSession.sessionStatus, recentViewLimit)
@@ -311,29 +315,59 @@ class UiWorkspaceService extends Service implements UiWorkspace {
   }
 
   openWorkspace(
-    workspaceId: WorkspaceId,
+    workspaceId: WorkspaceId | null,
     beforeOpen?: (sessionId: SessionId) => void,
-    options: Pick<StartSessionOptions, 'agentPreset'> = {},
+    options: Pick<StartSessionOptions, 'agentPreset'> & { readonly settingsFrom?: SessionId } = {},
   ): Promise<void> {
-    return this.openWorkspaceSession(workspaceId, beforeOpen, options)
+    const { settingsFrom, ...reuse } = options
+    return this.openWorkspaceSession(workspaceId, beforeOpen, reuse, settingsFrom)
   }
 
   private async openWorkspaceSession(
-    workspaceId: WorkspaceId,
+    workspaceId: WorkspaceId | null,
     beforeOpen: ((sessionId: SessionId) => void) | undefined,
     reuse: Pick<StartSessionOptions, 'agentPreset'>,
+    settingsFrom?: SessionId,
   ): Promise<void> {
     const navigation = AbortSignal.any([this.ctx.layout.beginNavigation(), this.lifetime.signal])
+    // Cancellation can change while an awaited operation settles.
+    const cancelled = (): boolean => navigation.aborted
     let sessionId: SessionId
     try {
-      sessionId = await this.connectBlank(workspaceId, reuse)
+      if (settingsFrom !== undefined) await this.sessions.refreshProjections(settingsFrom)
+      if (cancelled()) return
+      const source = settingsFrom === undefined ? undefined : this.sessions.list.getSnapshot().byId[settingsFrom]
+      if (settingsFrom !== undefined && source?.blank !== true) throw new Error('Workspace changes require a blank source Session')
+      if (settingsFrom !== undefined && workspaceId !== null) throw new Error('Inherited settings are only supported when clearing a Workspace')
+      const permissions = source?.projectionValues?.permissions
+      const permission = permissions && typeof permissions === 'object' && 'currentValue' in permissions ? permissions.currentValue : undefined
+      // A custom access policy is scoped to the Workspace. Clearing the
+      // Workspace must still create a usable ungrouped Session; let the new
+      // Session use its default named policy instead of aborting navigation.
+      const preset = source?.projectionValues?.agentPreset
+      const model = source?.projectionValues?.modelSelection?.next
+      sessionId = await (workspaceId === null
+        ? this.sessions.create(typeof preset === 'string' ? { agentPreset: preset } : reuse)
+        : this.connectBlank(workspaceId, reuse))
+      if (cancelled()) return
+      if (model !== undefined && model !== null) {
+        const result = await this.selectModel({ sessionId, ...model, saveDefault: false })
+        if (!result.ok) throw new Error(result.error.message)
+      }
+      if (cancelled()) return
+      if (typeof permission === 'string' && permission !== 'custom') {
+        const result = await this.executeCommand(sessionId, `/permission ${permission}`, [])
+        if (!result.ok) throw new Error(result.error.message)
+        if (result.value === undefined) throw new Error('Host cannot restore the access mode')
+        if (result.value.result.kind === 'error') throw new Error(result.value.result.text)
+      }
     } catch (error: unknown) {
       // Reported here, not in connectWorkspace: startup restoration calls that
       // directly and stays console-only.
-      if (!navigation.aborted) this.notify({ kind: 'createFailed', message: creationFailureMessage(error) })
+      if (!cancelled()) this.notify({ kind: 'createFailed', message: creationFailureMessage(error) })
       throw error
     }
-    if (navigation.aborted) return
+    if (cancelled()) return
     this.replaceMain(sessionId, navigation, 'reveal', beforeOpen)
   }
 
@@ -370,7 +404,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     )
   }
 
-  startSession(workspaceId?: WorkspaceId, options?: StartSessionOptions): void {
+  startSession(workspaceId?: WorkspaceId | null, options?: StartSessionOptions): void {
     const { agentPreset, ...draft } = options ?? {}
     const draftOptions = options === undefined ? undefined : draft
     const initializeDraft = draftOptions !== undefined && (draftOptions.prompt !== undefined
@@ -384,7 +418,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     const recent = workspace.phase === 'ready' && sessions.phase === 'ready'
       ? recentWorkspace(workspace.items, sessions.byId)
       : undefined
-    const target = workspaceId ?? currentWorkspaceId ?? recent
+    const target = workspaceId === null ? null : workspaceId ?? currentWorkspaceId ?? recent
     if (target === undefined) {
       if (initializeDraft) {
         this.notify({ kind: 'createFailed', message: this.ctx.locale.bind('workspace')('draft.workspaceRequired') })

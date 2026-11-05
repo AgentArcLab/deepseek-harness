@@ -9,7 +9,7 @@
  */
 import { syncedConfig } from '@deepseek-ai/dsh-client-test-runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen } from '@testing-library/react'
 import type { AccessEffect, RemoteEndpoint, TypertResourceKind } from '@deepseek-ai/dsh-api-remote-access/client'
 import { ClientAccessState } from '@deepseek-ai/dsh-api-remote-access/src/client/state.ts'
 import { whenAllowed } from '@deepseek-ai/dsh-api-remote-access/src/client/when-allowed.ts'
@@ -60,7 +60,9 @@ async function bench(access: ClientAccessState, options: { ungroupedSession?: Se
   runtime.ctx.provide('uiConversation', {})
   runtime.ctx.provide('layout', { selectPanel: vi.fn(), beginNavigation: () => new AbortController().signal })
   runtime.releaseWorkspaceSource()
-  runtime.remote.provideNamespaces({ directoryPicker: {} })
+  runtime.remote.provideNamespaces({
+    directoryPicker: {}, session: { selectModel: vi.fn() }, commands: { execute: vi.fn() },
+  })
   const locale = new LocaleRuntime(runtime.ctx)
   runtime.ctx.provide('locale', locale)
   runtime.slots.installLocale(locale)
@@ -69,12 +71,17 @@ async function bench(access: ClientAccessState, options: { ungroupedSession?: Se
       id: options.ungroupedSession,
       summary: { title: 'Loose', displayTitle: 'Loose', cwd: '/elsewhere' },
     })
+    await runtime.sessions.add({ id: 'ungrouped-created' as SessionId })
   }
   await runtime.workspaces.update((draft) => {
     draft.items = [{
       workspaceId: WORKSPACE, title: 'Project', path: '/projects/project',
       sessionIds: [], createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
     }] as never
+  })
+  runtime.sessions.stubCreate(async (input) => {
+    if (input?.workspaceId !== undefined) return new Promise<SessionId>(() => {})
+    return 'ungrouped-created' as SessionId
   })
   await runtime.root.declare(
     { 'sidebar.workspaces': { kind: 'single', scope: 'root', inject: SECTION_INJECT } } as never,
@@ -135,7 +142,7 @@ describe('Workspace header actions under the page access snapshot', () => {
     }
   })
 
-  it('never offers New Session on the Ungrouped header, even under a global grant', async () => {
+  it('offers New Session on the Ungrouped header only with a global grant and creates without a Workspace', async () => {
     const access = new ClientAccessState({ type: 'baseline', owner: false, grants: [] })
     const runtime = await bench(access, { ungroupedSession: 'loose' as SessionId })
     try {
@@ -145,7 +152,10 @@ describe('Workspace header actions under the page access snapshot', () => {
       act(() => {
         access.update({ type: 'upsert', grant: { resource: { kind: 'global' }, actions: ['session/create'] } })
       })
-      expect(screen.queryByRole('button', { name: '在“未分组”中新建会话' })).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: '在“未分组”中新建会话' }))
+      await vi.waitFor(() => {
+        expect(runtime.sessions.calls).toContainEqual({ method: 'create', args: [{}] })
+      })
     } finally {
       await runtime.dispose()
     }

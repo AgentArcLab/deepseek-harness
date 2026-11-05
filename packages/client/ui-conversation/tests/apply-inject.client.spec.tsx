@@ -92,11 +92,16 @@ async function bench(renderQuote = false) {
     opened(id)
   }
   const openSession = vi.fn((id: SessionId) => { replaceMain(id) })
+  const openWorkspace = vi.fn(async (
+    _workspaceId: WorkspaceId | null,
+    beforeOpen: (id: SessionId) => void,
+    _options?: { readonly settingsFrom?: SessionId },
+  ) => {
+    const id = await connectWorkspace()
+    replaceMain(id, beforeOpen)
+  })
   runtime.ctx.provide('uiWorkspace', {
-    openWorkspace: async (_workspaceId: WorkspaceId, beforeOpen: (id: SessionId) => void) => {
-      const id = await connectWorkspace()
-      replaceMain(id, beforeOpen)
-    },
+    openWorkspace,
     openSession,
   } as never)
   const sessionFake = sessionFakeFor()
@@ -146,6 +151,11 @@ async function bench(renderQuote = false) {
     const shell = runtime.slots.spec('main.conversation') as { inject: ConversationShellInjected }
     return shell.inject.openWorkspace(workspaceId, residentApi(id).moveDraft)
   }
+  /** Clear the main occurrence's Workspace through its separate shell action. */
+  const clearWorkspace = (id: SessionId | undefined): Promise<void> => {
+    const shell = runtime.slots.spec('main.conversation') as { inject: ConversationShellInjected }
+    return shell.inject.clearWorkspace(id, residentApi(id).moveDraft)
+  }
   const headerApi = (id: SessionId) => {
     const entry = entryOf('conversation.session.header')
     const instance = runtime.storeOf('conversation.session.header', references.get(id)) as ConversationInstance
@@ -166,7 +176,8 @@ async function bench(renderQuote = false) {
   const viewSource = (id: SessionId): ObservableSnapshot<readonly ViewTab[]> =>
     conversationApi(id).injected.hooks.conversationViews
   return {
-    runtime, feature, slots: runtime.slots, entryOf, conversationApi, headerApi, residentApi, composerApi, selectWorkspace,
+    runtime, feature, slots: runtime.slots, entryOf, conversationApi, headerApi, residentApi, composerApi,
+    selectWorkspace, clearWorkspace, openWorkspace,
     inputApi, viewSource, sessionFake, connectWorkspace, rootUpload, uploads, rootReference, references, opened,
   }
 }
@@ -738,6 +749,18 @@ describe('Conversation inject API', () => {
     expect(b.inputApi(other).state.getSnapshot().draft).toBe('carry me')
     await vi.waitFor(() => { expect(targetUpload).toHaveBeenCalledOnce() })
     expect(b.inputApi(other).state.getSnapshot().attachmentIds).toHaveLength(1)
+    await b.runtime.dispose()
+  })
+
+  it('forwards Workspace clearing with settings inheritance only for a source Session', async () => {
+    const b = await bench()
+    b.inputApi(ROOT).actions.setDraft('keep while clearing')
+    await b.clearWorkspace(ROOT)
+    expect(b.openWorkspace).toHaveBeenLastCalledWith(null, expect.any(Function), { settingsFrom: ROOT })
+    expect(b.inputApi(ROOT).state.getSnapshot().draft).toBe('keep while clearing')
+
+    await b.clearWorkspace(undefined)
+    expect(b.openWorkspace).toHaveBeenLastCalledWith(null, expect.any(Function), undefined)
     await b.runtime.dispose()
   })
 

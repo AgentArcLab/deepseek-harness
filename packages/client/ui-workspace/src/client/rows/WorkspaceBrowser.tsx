@@ -258,7 +258,7 @@ type SessionTreeProps = Pick<
   WorkspaceBrowserProps,
   'useSessionStatus' | 'startSession' | 'open' | 'renderFactorySlot' | 'useContextMenuOpener' | 'useContextMenu'
   | 'insertWorkspaceBefore' | 't' | 'usePanelInfo'
-  | 'useSessionAccess' | 'useWorkspaceAccess'
+  | 'useSessionAccess' | 'useWorkspaceAccess' | 'useRemoteAccess'
 > & PropsRenderSlots<
   | 'sidebar.workspaces.session.row.action'
   | 'sidebar.session.row.trailing'
@@ -335,13 +335,13 @@ Omit<ComponentProps<typeof ProjectRowItem>, 'group' | 'onToggle' | 'onCreate'> &
   readonly parents: ReadonlyMap<string, WorkspaceId | undefined>
   readonly dropWatermarks: (drop: (key: string) => boolean) => void
   readonly setGroupExpanded: (key: string, expanded: boolean) => void
-  readonly startSession: (workspaceId: WorkspaceId) => void
+  readonly startSession: (workspaceId: WorkspaceId | null) => void
 }) {
   const toggle = useCallback((): void => {
     if (group.expanded) dropWatermarks(key => withinGroupOf(parents, key, group.key))
     setGroupExpanded(group.key, !group.expanded)
   }, [dropWatermarks, group.expanded, group.key, parents, setGroupExpanded])
-  const create = useCallback((workspaceId: WorkspaceId): void => {
+  const create = useCallback((workspaceId: WorkspaceId | null): void => {
     setGroupExpanded(group.key, true)
     startSession(workspaceId)
   }, [group.key, setGroupExpanded, startSession])
@@ -352,7 +352,7 @@ Omit<ComponentProps<typeof ProjectRowItem>, 'group' | 'onToggle' | 'onCreate'> &
 function SessionTree({
   list, useSessionStatus, startSession, open, workspaces, ungroupedSessionIds,
   rowState, onLeaveArchivedOnly,
-  workspaceReady, animationResetKey, usePanelInfo, useSessionAccess, useWorkspaceAccess,
+  workspaceReady, animationResetKey, usePanelInfo, useSessionAccess, useWorkspaceAccess, useRemoteAccess,
   onSessionRenameRequest,
   renderSlot, renderFactorySlot, useContextMenuOpener, useContextMenu,
   insertWorkspaceBefore,
@@ -589,6 +589,7 @@ function SessionTree({
           group={group}
           renderFactorySlot={renderFactorySlot} useContextMenu={useContextMenu} useContextMenuOpener={useContextMenuOpener}
           useWorkspaceAccess={useWorkspaceAccess}
+          useRemoteAccess={useRemoteAccess}
           containsCurrentDescendant={currentAncestors.has(group.key)}
           home={home}
           t={t}
@@ -938,6 +939,7 @@ export function WorkspaceBrowser({
   useSessionStatus,
   useSessionAccess,
   useWorkspaceAccess,
+  useRemoteAccess,
   useWorkspaces,
   useStore,
   actions,
@@ -1443,6 +1445,7 @@ export function WorkspaceBrowser({
               <SessionTree
                 useSessionAccess={useSessionAccess}
                 useWorkspaceAccess={useWorkspaceAccess}
+                useRemoteAccess={useRemoteAccess}
                 usePanelInfo={usePanelInfo}
                 list={list}
                 shortcuts={shortcuts}
