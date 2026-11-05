@@ -678,6 +678,13 @@ describe('Web session model selection', () => {
       { provider: 'deepseek-official', model: 'deepseek-reasoner', reasoningEffort: 'max' },
     ])
 
+    // Agent-bound selections apply to the Session without replacing the user's default.
+    expectValue(await remote.selectModel(request({
+      sessionId, provider: 'deepseek-official', model: 'deepseek-chat', saveDefault: false,
+    })))
+    expect(currentSelection(ctx, sessionId)).toEqual({ provider: 'deepseek-official', model: 'deepseek-chat', reasoningEffort: 'high' })
+    expect(saved).toHaveLength(1)
+
     // A refused selection never becomes anyone's default.
     await remote.selectModel(request({ sessionId, provider: 'missing', model: 'model' }))
     expect(saved).toHaveLength(1)

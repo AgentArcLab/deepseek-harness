@@ -279,6 +279,8 @@ export interface SessionCreateValue {
 /** Session model-selection request. */
 export interface SessionSelectModelRequest extends ModelSelection {
   readonly sessionId: SessionId
+  /** False for Agent bindings and automation; ordinary picker changes save the default. */
+  readonly saveDefault?: boolean
 }
 
 /** Accepted model selection after Host resolution. */
