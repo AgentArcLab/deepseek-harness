@@ -75,10 +75,16 @@ export async function signMacOSRuntime(
       if (path === undefined) return
       const identifier = `${appId}.runtime.${createHash('sha256').update(path).digest('hex')}`
       const isNode = path === 'dependencies/node/bin/node'
-      const needsJit = isNode
+      // Codex Code Mode embeds V8. Its official macOS release requires both
+      // JIT and unsigned executable memory; generic runtime signing strips them.
+      const isCodexCodeModeHost =
+        /^node_modules\/@openai\/codex-darwin-(?:arm64|x64)\/vendor\/(?:aarch64|x86_64)-apple-darwin\/bin\/codex-code-mode-host$/u.test(
+          path,
+        )
+      const needsJit = isNode || isCodexCodeModeHost
         || /^node_modules\/@deepseek-ai\/libreoffice-kit-darwin-(?:arm64|x64)\/bin\/[^/]+$/u.test(path)
-      const entitlementsFile = isNode && arch === 'x64'
-        ? 'node-x64-entitlements.plist' : 'jit-entitlements.plist'
+      const entitlementsFile = isCodexCodeModeHost ? 'codex-code-mode-host-entitlements.plist'
+        : isNode && arch === 'x64' ? 'node-x64-entitlements.plist' : 'jit-entitlements.plist'
       const entitlements = needsJit ? join(import.meta.dirname, entitlementsFile) : undefined
       const file = join(root, path)
       const thin = ['cefaedfe', 'cffaedfe', 'feedface', 'feedfacf'].includes(magic(file))
