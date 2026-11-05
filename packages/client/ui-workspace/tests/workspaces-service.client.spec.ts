@@ -306,6 +306,8 @@ function bench(options: BenchOptions = {}) {
   const notify = vi.fn<(toast: RowToast) => void>()
   const status = new MutableSource<SessionStatusSnapshot>(new Map())
   ctx.provide('uiSession', { sessionStatus: status } as never)
+  const selectModel = vi.fn<ClientRemote['session']['selectModel']>(async input => ({ ok: true, value: { selected: { provider: input.provider, model: input.model } } }))
+  const executeCommand = vi.fn<ClientRemote['commands']['execute']>(async () => ({ ok: true, value: { commandId: 'permission-copy' as never, result: { kind: 'success' } } }))
   const uiWorkspace = new UiWorkspaceService(
     ctx,
     directoryPicker.remote,
@@ -314,8 +316,13 @@ function bench(options: BenchOptions = {}) {
     view.actions,
     notify,
     createSnapshotStore<number | undefined>(10),
+    selectModel,
+    executeCommand,
   )
-  return { ctx, directoryPicker, sessions, uiWorkspace, workspaces, layout, selectPanel, view, notify, requestDraftInitialization, status }
+  return {
+    ctx, directoryPicker, sessions, uiWorkspace, workspaces, layout, selectPanel, view, notify, requestDraftInitialization,
+    status, selectModel, executeCommand,
+  }
 }
 
 function lastOpening(open: MockInstance<UiWorkspaceService['openWorkspace']>): Promise<void> {
@@ -491,7 +498,7 @@ describe('UiWorkspaceService', () => {
     owner.provide('uiSession', { sessionStatus: b.status } as never)
     const uiWorkspace = new UiWorkspaceService(
       owner, b.directoryPicker.remote, b.workspaces, sessions, b.view.actions, b.notify,
-      createSnapshotStore<number | undefined>(10),
+      createSnapshotStore<number | undefined>(10), b.selectModel, b.executeCommand,
     )
     uiWorkspace.openSession(sid('a'))
     const binding = sessions.binding('a')
@@ -971,6 +978,120 @@ describe('UiWorkspaceService', () => {
     await expect(b.uiWorkspace.openWorkspace(wid('a'))).rejects.toBe('rejected without an Error')
     expect(b.notify).toHaveBeenLastCalledWith({ kind: 'createFailed', message: 'rejected without an Error' })
     expect(b.notify).toHaveBeenCalledTimes(3)
+  })
+
+  it('creates an explicitly ungrouped Session without inheriting the current Workspace', async () => {
+    const b = bench({ workspaces: workspaceState([workspace('a')]), sessions: sessionState() })
+    await vi.waitFor(() => { expect(b.sessions.retain).toHaveBeenCalledOnce() })
+    b.sessions.create.mockClear().mockResolvedValueOnce(sid('workspace-free'))
+
+    b.uiWorkspace.startSession(null)
+
+    await vi.waitFor(() => {
+      expect(b.sessions.retain).toHaveBeenLastCalledWith(sid('workspace-free'), { source: 'mainView', facets: { conversation: true } })
+    })
+    expect(b.sessions.create).toHaveBeenCalledExactlyOnceWith({})
+    expect(b.sessions.retained[0]!.release).toHaveBeenCalledOnce()
+  })
+
+  it('preserves the Agent preset, model and access mode when cancelling a Workspace', async () => {
+    const current = summary('source', { blank: true, projectionValues: {
+      agentPreset: 'studio-test-preset', modelSelection: { next: { provider: 'gateway', model: 'chosen', reasoningEffort: 'high' }, lastUsed: null },
+      permissions: { currentValue: 'read-only' },
+    } })
+    const b = bench({ workspaces: workspaceState([workspace('a', [current.id])]), sessions: sessionState([current]) })
+    await vi.waitFor(() => { expect(b.sessions.retain).toHaveBeenCalledOnce() })
+    b.sessions.create.mockClear().mockResolvedValueOnce(sid('no-folder'))
+    const prepare = vi.fn()
+    await b.uiWorkspace.openWorkspace(null, prepare, { settingsFrom: current.id })
+    expect(b.sessions.create).toHaveBeenCalledExactlyOnceWith({ agentPreset: 'studio-test-preset' })
+    expect(b.selectModel).toHaveBeenCalledExactlyOnceWith({ sessionId: 'no-folder', provider: 'gateway', model: 'chosen', reasoningEffort: 'high', saveDefault: false })
+    expect(b.executeCommand).toHaveBeenCalledExactlyOnceWith(sid('no-folder'), '/permission read-only', [])
+    expect(prepare).toHaveBeenCalledExactlyOnceWith(sid('no-folder'))
+  })
+
+  it('keeps the old Session and draft when restoring the model fails', async () => {
+    const current = summary('source', { blank: true, projectionValues: {
+      modelSelection: { next: { provider: 'gateway', model: 'chosen' }, lastUsed: null },
+    } })
+    const b = bench({ workspaces: workspaceState([workspace('a', [current.id])]), sessions: sessionState([current]) })
+    await vi.waitFor(() => { expect(b.sessions.retain).toHaveBeenCalledOnce() })
+    b.selectModel.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'model unavailable', {}) })
+    const prepare = vi.fn()
+    await expect(b.uiWorkspace.openWorkspace(null, prepare, { settingsFrom: current.id })).rejects.toThrow('model unavailable')
+    expect(prepare).not.toHaveBeenCalled()
+    expect(b.sessions.retained[0]!.release).not.toHaveBeenCalled()
+  })
+
+  it('does not move the draft after navigation supersedes model restoration', async () => {
+    const current = summary('source', { blank: true, projectionValues: {
+      modelSelection: { next: { provider: 'gateway', model: 'chosen' }, lastUsed: null },
+    } })
+    const b = bench({ workspaces: workspaceState([workspace('a', [current.id])]), sessions: sessionState([current]) })
+    await vi.waitFor(() => { expect(b.sessions.retain).toHaveBeenCalledOnce() })
+    const result = Promise.withResolvers<Awaited<ReturnType<ClientRemote['session']['selectModel']>>>()
+    b.selectModel.mockReturnValueOnce(result.promise)
+    const prepare = vi.fn()
+    const opening = b.uiWorkspace.openWorkspace(null, prepare, { settingsFrom: current.id })
+    await vi.waitFor(() => { expect(b.selectModel).toHaveBeenCalledOnce() })
+    b.uiWorkspace.openSession(sid('override'))
+    result.resolve({ ok: true, value: { selected: { provider: 'gateway', model: 'chosen' } } })
+    await opening
+    expect(prepare).not.toHaveBeenCalled()
+    expect(b.sessions.retain).toHaveBeenLastCalledWith(sid('override'), { source: 'mainView', facets: { conversation: true } })
+  })
+
+  it('drops a Workspace-scoped custom access mode while clearing the Workspace', async () => {
+    const current = summary('source', { blank: true, projectionValues: { permissions: { currentValue: 'custom' } } })
+    const b = bench({ workspaces: workspaceState([workspace('a', [current.id])]), sessions: sessionState([current]) })
+    await vi.waitFor(() => { expect(b.sessions.retain).toHaveBeenCalledOnce() })
+    b.executeCommand.mockClear()
+    const prepare = vi.fn()
+    b.sessions.create.mockClear().mockResolvedValueOnce(sid('no-folder'))
+    await b.uiWorkspace.openWorkspace(null, prepare, { settingsFrom: current.id })
+    expect(b.sessions.create).toHaveBeenCalledExactlyOnceWith({})
+    expect(b.executeCommand).not.toHaveBeenCalled()
+    expect(prepare).toHaveBeenCalledExactlyOnceWith(sid('no-folder'))
+  })
+
+  it('prepares an ungrouped Session before opening it through the Workspace clear action', async () => {
+    const b = bench({ workspaces: workspaceState([workspace('a')]), sessions: sessionState() })
+    await vi.waitFor(() => { expect(b.sessions.retain).toHaveBeenCalledOnce() })
+    b.sessions.create.mockClear().mockResolvedValueOnce(sid('cleared-workspace'))
+    const prepare = vi.fn()
+    await b.uiWorkspace.openWorkspace(null, prepare)
+    expect(b.sessions.create).toHaveBeenCalledExactlyOnceWith({})
+    expect(prepare).toHaveBeenCalledExactlyOnceWith(sid('cleared-workspace'))
+    expect(b.sessions.retain).toHaveBeenLastCalledWith(sid('cleared-workspace'), { source: 'mainView', facets: { conversation: true } })
+  })
+
+  it.each(['session', 'disposal'] as const)('does not select a late ungrouped Session after %s', async (kind) => {
+    const b = bench({ workspaces: workspaceState([workspace('a')]), sessions: sessionState() })
+    await vi.waitFor(() => { expect(b.sessions.retain).toHaveBeenCalledOnce() })
+    const created = Promise.withResolvers<SessionId>()
+    b.sessions.create.mockClear().mockReturnValueOnce(created.promise)
+    b.uiWorkspace.startSession(null)
+    expect(b.sessions.create).toHaveBeenCalledExactlyOnceWith({})
+    if (kind === 'session') b.uiWorkspace.openSession(sid('override'))
+    else await b.ctx.fiber.dispose()
+    created.resolve(sid('late-free'))
+    await setImmediate()
+    expect(b.sessions.retain).not.toHaveBeenCalledWith(sid('late-free'), expect.anything())
+    expect(b.notify).not.toHaveBeenCalled()
+  })
+
+  it('reports a failed ungrouped creation without replacing the current Session', async () => {
+    const b = bench({ workspaces: workspaceState([workspace('a')]), sessions: sessionState() })
+    await vi.waitFor(() => { expect(b.sessions.retain).toHaveBeenCalledOnce() })
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    b.sessions.create.mockClear().mockRejectedValueOnce(new Error('creation refused'))
+    b.uiWorkspace.startSession(null)
+    await vi.waitFor(() => {
+      expect(b.notify).toHaveBeenCalledExactlyOnceWith({ kind: 'createFailed', message: 'creation refused' })
+    })
+    expect(b.sessions.create).toHaveBeenCalledExactlyOnceWith({})
+    expect(b.sessions.retained[0]!.release).not.toHaveBeenCalled()
+    expect(warning).toHaveBeenCalledOnce()
   })
 
   it('uses only an explicit Workspace or the recent-Workspace policy for new Sessions', async () => {

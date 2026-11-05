@@ -1,2 +1,3 @@
+- button "Clear workspace"
 - button "Choose workspace": workspace
 - button "Standard mode"

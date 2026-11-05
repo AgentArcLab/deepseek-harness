@@ -32,7 +32,7 @@ import { InputBar } from '../src/client/skeleton/InputBar.tsx'
 import type { InputBarProps } from '../src/client/skeleton/InputBar.tsx'
 import type {
   ComposerBarOwnerProps, ConversationContentInputProps, ConversationContentProps,
-  WorkspaceSelectedHandler, WorkspaceSessionAdopter,
+  WorkspaceClearedHandler, WorkspaceSelectedHandler, WorkspaceSessionAdopter,
   ConversationHeaderLineageOwnerProps, ConversationSessionHeaderSlotProps, ConversationSessionSlotProps, ConversationSlotProps,
   ConversationViewActionsOwnerProps, ConversationViewsProps, HeroFrameOwnerProps,
 } from '../src/client/contract/slots.ts'
@@ -152,6 +152,8 @@ function mount(
     unpinnedViews?: readonly string[]
     /** Whether the View actions list has registrations. */
     entryActions?: boolean
+    /** Main-shell Workspace clearing behavior; embedded occurrences omit the callback. */
+    clearWorkspace?: WorkspaceClearedHandler
     /** Isolate header capability checks from the composer's required layout observers. */
     headerOnly?: boolean
   } = {},
@@ -360,6 +362,7 @@ function mount(
   )) as ConversationContentProps['renderSlotChain']
   const SessionProvider: ConversationContentProps['SessionProvider'] = ({ children }) => children
   const moveDraft = vi.fn<WorkspaceSessionAdopter>()
+  const clearWorkspace = options.clearWorkspace ?? vi.fn<WorkspaceClearedHandler>(async () => {})
   const renderFactorySlot = ((_name: string, input: ConversationContentInputProps, factoryOptions?: {
     slots?: Record<string, (props: never) => ReactNode>
   }) => {
@@ -404,6 +407,7 @@ function mount(
     sessionId,
     SessionProvider,
     openWorkspace: retargetWorkspace,
+    clearWorkspace,
     useSession: sessionId === undefined ? () => undefined : useSession,
     useConversation: sessionId === undefined ? () => undefined : useConversation,
     useSessions: bindSnapshotSelector(sessions),
@@ -421,7 +425,7 @@ function mount(
   const props: ConversationSlotProps = { ...runtimeProps, renderSlot, renderFactorySlot }
   const view = render(<ConversationMainPanel {...props} />)
   return {
-    view, store, wiring, sink, retargetWorkspace, moveDraft, session, conversation, slotCalls, headerFactory, lineageOwners, seatOwners,
+    view, store, wiring, sink, retargetWorkspace, clearWorkspace, moveDraft, session, conversation, slotCalls, headerFactory, lineageOwners, seatOwners,
     open,
     pickerOwner: () => pickerOwner,
     frameOwner: () => frameOwners.at(-1),
@@ -504,20 +508,16 @@ describe('ConversationRoot resident composer', () => {
     expect(seat('conversation.input.plan')).toEqual({ locked: true })
   })
 
-  it('lets the no-workspace posture win over a block', () => {
-    // Picking a workspace is the earlier prerequisite; naming a model first
-    // would send the user somewhere they cannot act yet.
+  it('keeps the model selector usable when an ungrouped Session has a model blocker', () => {
     const b = mount(sessionSnapshotOf({ blank: true }), [], undefined, {
       summaryBlank: true,
       composerBlock: { reason: 'select a model first' },
     })
     const box = b.view.getByRole('textbox')
-    expect(box.getAttribute('aria-disabled')).not.toBe('true')
-    expect(box.getAttribute('contenteditable')).not.toBe('true')
-    expect(box.getAttribute('aria-haspopup')).toBe('menu')
-    expect(box.getAttribute('data-placeholder')).not.toBe('select a model first')
+    expect(box.getAttribute('aria-disabled')).toBe('true')
+    expect(box.getAttribute('data-placeholder')).toBe('select a model first')
     const modelSeat = b.seatOwners.filter(call => call.key === 'conversation.input.model').at(-1)?.owner
-    expect(modelSeat).toEqual({ locked: true })
+    expect(modelSeat).toEqual({ locked: false })
   })
 
   it('keeps composer text in the machine, mirrors to the Conversation store, and submits through the sink', () => {
@@ -637,6 +637,32 @@ describe('ConversationRoot resident composer', () => {
     act(() => { owner.onPick(wid('second')) })
     expect(b.retargetWorkspace).toHaveBeenCalledWith(wid('second'), b.moveDraft)
     expect(b.view.getByText('Selected Folder')).toBeTruthy()
+  })
+
+  it('clears the Workspace through its compact close button without opening the picker', async () => {
+    const b = mount(sessionSnapshotOf({ blank: true }), [{ ...workspace('one'), sessionIds: [SID] }])
+    act(() => { b.wiring.setDraft('keep my unsent draft') })
+    await act(async () => { fireEvent.click(b.view.getByRole('button', { name: '取消工作区' })) })
+    expect(b.clearWorkspace).toHaveBeenCalledExactlyOnceWith(SID, b.moveDraft)
+    expect((b.pickerOwner() as { open: boolean }).open).toBe(false)
+    expect(b.wiring.snapshot.draft).toBe('keep my unsent draft')
+    expect(b.view.queryByRole('button', { name: '取消工作区' })).toBeNull()
+    expect(b.view.getByRole('textbox').getAttribute('contenteditable')).toBe('true')
+  })
+
+  it('restores the Workspace chip and keeps the draft when clearing fails', async () => {
+    const clearWorkspace = vi.fn<WorkspaceClearedHandler>(async () => { throw new Error('host unavailable') })
+    const b = mount(
+      sessionSnapshotOf({ blank: true }),
+      [{ ...workspace('one'), sessionIds: [SID] }],
+      undefined,
+      { clearWorkspace },
+    )
+    act(() => { b.wiring.setDraft('retry later') })
+    await act(async () => { fireEvent.click(b.view.getByRole('button', { name: '取消工作区' })) })
+    expect(b.view.getByRole('button', { name: '取消工作区' })).toBeTruthy()
+    expect(b.view.getByText('one')).toBeTruthy()
+    expect(b.wiring.snapshot.draft).toBe('retry later')
   })
 
   it('keeps a rejected first prompt engaging instead of returning to the Hero', () => {

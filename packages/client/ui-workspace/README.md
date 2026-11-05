@@ -308,3 +308,5 @@ These limits cover search, navigation, archival, fork placement, and folder sele
 None.
 
 </details>
+
+The Ungrouped header’s **+** calls `startSession(null)` to create a fresh Session without inheriting a Workspace. Clearing a blank Session’s Workspace preserves its Agent preset, selected model and named access policy through `openWorkspace(null, beforeOpen, { settingsFrom })`; the draft and attachments transfer only after that preparation succeeds. A Workspace-scoped custom access policy is replaced by the new Session default.

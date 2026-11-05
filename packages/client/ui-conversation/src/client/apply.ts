@@ -9,6 +9,7 @@ import { IconPaperclipOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitiv
 import { createSnapshotStore, type BoundActions } from '@deepseek-ai/dsh-client-store'
 import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 // Type-only service and declaration merges used by this assembly.
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
@@ -115,8 +116,9 @@ function hostPathBridge(): HostPathBridge | undefined {
 interface WorkspaceNavigation {
   openSession(sessionId: SessionId): void
   openWorkspace(
-    workspaceId: Parameters<ConversationShellInjected['openWorkspace']>[0],
+    workspaceId: WorkspaceId | null,
     beforeOpen: (sessionId: SessionId) => void,
+    options?: { readonly settingsFrom?: SessionId },
   ): Promise<void>
 }
 
@@ -335,6 +337,9 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
 
   const shellInjected: ConversationShellInjected = {
     openWorkspace: (workspaceId, adopt) => workspaceNavigation.openWorkspace(workspaceId, adopt),
+    clearWorkspace: (settingsFrom, adopt) => workspaceNavigation.openWorkspace(
+      null, adopt, settingsFrom === undefined ? undefined : { settingsFrom },
+    ),
   }
 
   const registerConversationRoot = () => slots.register({
