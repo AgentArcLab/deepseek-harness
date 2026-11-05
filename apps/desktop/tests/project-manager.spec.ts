@@ -43,6 +43,14 @@ afterEach(() => {
 })
 
 describe('desktop external plugin profile', () => {
+  it('uses packaged product bundles for a clean profile without relying on launch environment', async () => {
+    const { manager } = setup()
+    const manifestPath = join(manager.runtime.dsh, 'package.json')
+    writeFileSync(manifestPath, JSON.stringify({ type: 'module', dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@kingsoftcloud/agentkit-studio'] } } }))
+    await manager.applyRelease()
+    const manifest = JSON.parse(readFileSync(join(manager.paths.profile, 'package.json'), 'utf8'))
+    expect(manifest.dsh.profile.bundles).toContain('@kingsoftcloud/agentkit-studio')
+  })
   it('preserves installed packages, profile state, and the lockfile when preparing a launch', async () => {
     const { manager } = setup()
     await manager.applyRelease()

@@ -91,7 +91,7 @@ export class DesktopProjectManager {
       // Validation only: an unreadable or mismatched runtime descriptor stops preparation before the Host starts.
       readDesktopRuntime(this.runtime.dsh)
       migrateProfileSettings(this.paths.profile)
-      createPluginProfile(this.paths.profile)
+      createPluginProfile(this.paths.profile, readRuntimeProfileBundles(this.runtime.dsh))
       removeLinkProjections(this.paths.profile)
     })
   }
@@ -177,8 +177,8 @@ export function createDevelopmentProjectMetadata(projectDir: string, release: De
 }
 
 /** Initialize the desktop profile and retain its private bundle in existing compositions. */
-export function createPluginProfile(projectDir: string): void {
-  initProfile(projectDir, DESKTOP_BUNDLES)
+export function createPluginProfile(projectDir: string, defaults: readonly string[] = DESKTOP_BUNDLES): void {
+  initProfile(projectDir, [...defaults])
   const manifest = readProfileManifest('dsh', projectDir)
   const bundles = manifest.dsh?.profile?.bundles ?? []
   if (bundles.includes(DESKTOP_HOST_PACKAGE)) return
@@ -186,4 +186,19 @@ export function createPluginProfile(projectDir: string): void {
   writeProfileBundles(projectDir, manifest, [
     ...bundles.slice(0, hostIndex), DESKTOP_HOST_PACKAGE, ...bundles.slice(hostIndex),
   ])
+}
+
+/** Product defaults travel with the sealed runtime, never with launch-time environment. */
+export function readRuntimeProfileBundles(runtimeDir: string): string[] {
+  const manifestPath = join(runtimeDir, 'package.json')
+  // Preserve the older runtime's default profile; byte qualification remains
+  // the runtime verifier's job rather than every profile metadata operation.
+  if (!existsSync(manifestPath)) return [...DESKTOP_BUNDLES]
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as { dsh?: { profile?: { bundles?: unknown } } }
+  const bundles = manifest.dsh?.profile?.bundles
+  if (bundles === undefined) return [...DESKTOP_BUNDLES]
+  if (!Array.isArray(bundles) || bundles.some(value => typeof value !== 'string' || value.trim() === '')) {
+    throw new Error('desktop runtime: invalid bundled product profile')
+  }
+  return [...new Set([...DESKTOP_BUNDLES, ...bundles])]
 }
