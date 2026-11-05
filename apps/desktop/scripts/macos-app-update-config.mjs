@@ -46,6 +46,8 @@ export function resolveMacOSAppUpdateFeed(publish) {
 export function createMacOSAppUpdateConfig(update, updaterCacheDirName) {
   return {
     provider: 'generic',
+    // KS3 accepts single byte ranges but rejects multipart Range requests.
+    useMultipleRangeRequest: false,
     url: nonEmptyString(update.publicUrl, 'public URL'),
     channel: resolveDesktopUpdateChannel({ DSH_DESKTOP_UPDATE_CHANNEL: update.channel }),
     updaterCacheDirName: nonEmptyString(updaterCacheDirName, 'updater cache directory'),
@@ -81,6 +83,9 @@ export async function verifyMacOSAppUpdateConfig(appPath, update, updaterCacheDi
     throw new Error(`desktop macOS update config: cannot read ${path}: ${error instanceof Error ? error.message : String(error)}`)
   }
   const config = object(parsed, CONFIG_FILENAME)
+  if (config.useMultipleRangeRequest !== false) {
+    throw new Error('desktop macOS update config: single byte ranges must be sealed before signing')
+  }
   if (config.provider !== 'generic' || config.url !== update.publicUrl || config.channel !== resolveDesktopUpdateChannel({ DSH_DESKTOP_UPDATE_CHANNEL: update.channel })) {
     throw new Error(`desktop macOS update config: ${path} does not match ${update.publicUrl}`)
   }
