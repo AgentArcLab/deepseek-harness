@@ -211,6 +211,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['RemoteError `agent-preset/no-default` when `id` is omitted and no default is configured.'],
       },
       {
+        signature: 'async pluginsFor(id: string): Promise<PresetDefinition[\'plugins\']>',
+        description: 'Snapshot a usable preset\'s declared rows for a derived local composition. The registry owns validation and preserves Loader expressions and group isolation.',
+        parameters: [{ name: 'id', description: 'Existing base preset identity.' }],
+        returns: 'Independent rows; editing them cannot change the registered base.',
+      },
+      {
         signature: '@Remote(\'read\') readDocument(agentPreset: string): Promise<AgentPresetDocument>',
         description: 'Read one declaration\'s child plugin list as YAML, for viewing only.',
         parameters: [{ name: 'agentPreset', description: 'Preset identity.' }],
