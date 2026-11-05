@@ -58,7 +58,7 @@ it.each(['mac-arm64', 'win-x64'] as const)('preflights a complete retained %s bu
     expect(preparedPlan.version).toBe('1.0.0')
     expect(preparedPlan.artifacts.every(file => file.path.startsWith(retained))).toBe(true)
     expect(signatureChecks).toBe(1)
-    const summary = await desktopPublicationSummary(prepared.manifest.source, prepared.plans, 'c'.repeat(64), false)
+    const summary = await desktopPublicationSummary(prepared.manifest.source, prepared.plans, 'c'.repeat(64), false, undefined, prepared.config.origin)
     await expect(summary).toMatchFileSnapshot(`./expected/publication-${target}.md`)
     const feed = preparedPlan.artifacts.find(file => file.channelMetadata)!
     expect(summary).toContain(createHash('sha256').update(feed.contents!).digest('hex'))
@@ -72,7 +72,7 @@ it.each(['mac-arm64', 'win-x64'] as const)('preflights a complete retained %s bu
       const stagedFeed = stagedPlan.artifacts.find(file => file.channelMetadata)!
       expect(load(stagedFeed.contents!)).toMatchObject({ stagingPercentage: Number(percentage) })
       expect(staged.approval).not.toBe(prepared.approval)
-      expect(await desktopPublicationSummary(staged.manifest.source, staged.plans, staged.approval, false)).toContain(`${percentage}%`)
+      expect(await desktopPublicationSummary(staged.manifest.source, staged.plans, staged.approval, false, undefined, staged.config.origin)).toContain(`${percentage}%`)
       await expect(prepareDesktopPublication({ ...env, DESKTOP_STAGING_PERCENTAGE: percentage,
         DESKTOP_APPROVED_PACKAGE: prepared.approval }, signature)).rejects.toThrow(/changed after approval/u)
     }
@@ -102,7 +102,7 @@ it('verifies signatures once when publishing a stable-marked build to both chann
     await writeFile(join(app, 'package.json'), JSON.stringify({ version: '1.0.0' }))
     await writeFile(join(configRoot, 'presets/production.env'), 'DSH_DESKTOP_AUTO_UPDATE_ENV=production\n')
     await writeFile(join(configRoot, 'publishing/production.json'), JSON.stringify({
-      edgeOneZoneId: 'zone-fixture', bucket: 'prod-1250000000', origin: 'https://download.deepseek.com',
+      edgeOneZoneId: 'zone-fixture', bucket: 'prod-1250000000', origin: 'https://studio-updates.example.com',
       credentialsFile: join(root, 'absent-credentials.json'),
       githubApp: { clientId: 'app', privateKeyFile: join(root, 'absent-app.pem') },
     }))
@@ -114,7 +114,7 @@ it('verifies signatures once when publishing a stable-marked build to both chann
     await writeFile(join(artifacts, `${base}.dmg`), 'fixture DMG')
     await writeFile(join(artifacts, 'mac-arm64-release.json'), JSON.stringify({
       schemaVersion: 1, channel: 'stable', target: 'mac-arm64', environment: 'production', version: '1.0.0', commit, dirty: false,
-      publicUrl: 'https://download.deepseek.com/dsh-desk/feeds/mac-arm64/',
+      publicUrl: 'https://studio-updates.example.com/dsh-desk/feeds/mac-arm64/',
     }))
     await writeFile(join(artifacts, 'stable-mac.yml'), JSON.stringify({
       version: '1.0.0', files: [{ url: `${base}.zip`, size: Buffer.byteLength(bytes),
@@ -139,8 +139,9 @@ it('verifies signatures once when publishing a stable-marked build to both chann
     expect(dual.plans.map(entry => entry.plan.artifacts.find(file => file.channelMetadata)!.filename))
       .toEqual(['stable-mac.yml', 'nightly-mac.yml'])
     const dualSummary = await desktopPublicationSummary(
-      dual.manifest.source, dual.plans, dual.approval, true, dual.config.bucket,
+      dual.manifest.source, dual.plans, dual.approval, true, dual.config.bucket, dual.config.origin,
     )
+    expect(dualSummary).toContain('studio-updates.example.com/desktop/dsh-latest-macos-arm64.dmg')
     expect(dualSummary).toContain('<code>stable</code>、<code>nightly</code>')
     expect(dualSummary).toContain('更新灰度比例（stable）')
     expect(dualSummary).toContain('更新灰度比例（nightly）')
@@ -150,6 +151,10 @@ it('verifies signatures once when publishing a stable-marked build to both chann
     }, async () => { signatureChecks++ })
     expect(signatureChecks).toBe(2)
     expect(websiteOnly.plans).toEqual([])
+    const websiteOnlySummary = await desktopPublicationSummary(
+      websiteOnly.manifest.source, websiteOnly.plans, websiteOnly.approval, true, websiteOnly.config.bucket, websiteOnly.config.origin,
+    )
+    expect(websiteOnlySummary).toContain('studio-updates.example.com/desktop/dsh-latest-macos-arm64.dmg')
     await expect(prepareDesktopPublication({
       ...env, DESKTOP_PUBLISH_STABLE: 'false', DESKTOP_PUBLISH_NIGHTLY: 'false', DESKTOP_UPLOAD_WEBSITE: 'false',
     }, async () => {})).rejects.toThrow('select publish_stable, publish_nightly, or upload_website')

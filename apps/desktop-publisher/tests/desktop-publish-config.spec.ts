@@ -20,6 +20,21 @@ it('reads public settings without opening the absent credential file and require
   } finally { await rm(root, { recursive: true, force: true }) }
 })
 
+it('accepts a configured Studio production origin and the existing DeepSeek origin', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'publish-config-origin-'))
+  try {
+    await mkdir(join(root, 'publishing'))
+    const base = { bucket: 'prod-1250000000', credentialsFile: join(root, 'absent.json'),
+      githubApp: { clientId: 'app-id', privateKeyFile: join(root, 'key.pem') } }
+    for (const origin of ['https://studio-updates.example.com', 'https://download.deepseek.com']) {
+      await writeFile(join(root, 'publishing/production.json'), JSON.stringify({ ...base, origin }))
+      await expect(readDesktopPublishConfig(root, 'production')).resolves.toMatchObject({ origin })
+    }
+    await writeFile(join(root, 'publishing/production.json'), JSON.stringify({ ...base, origin: 'http://studio-updates.example.com' }))
+    await expect(readDesktopPublishConfig(root, 'production')).rejects.toHaveProperty('issues.0.path', ['origin'])
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
 it('does not include malformed credential contents in errors', async () => {
   const root = await mkdtemp(join(tmpdir(), 'publish-config-'))
   try {

@@ -85,7 +85,10 @@ export async function prepareDesktopPublication(
   const environment = source.preset === 'test'
     ? { DSH_DESKTOP_AUTO_UPDATE_ENV: 'test', DOWNLOAD_TEST_ORIGIN: config.origin,
       DOWNLOAD_TEST_RELEASE_ID: source.testReleaseId ?? '', DOWNLOAD_TEST_COS_BUCKET: config.bucket }
-    : { DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DOWNLOAD_PROD_COS_BUCKET: config.bucket }
+    : {
+      DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DSH_DESKTOP_UPDATE_ORIGIN: config.origin,
+      DOWNLOAD_PROD_COS_BUCKET: config.bucket,
+    }
   const plans = []
   for (const channel of channels) {
     const plan = await createDesktopUploadPlan(source.target, {
@@ -213,7 +216,7 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.fi
         ].join('\n'))
       }
       if (env.GITHUB_STEP_SUMMARY && !env.DESKTOP_APPROVED_PACKAGE) await appendFile(env.GITHUB_STEP_SUMMARY,
-        await desktopPublicationSummary(manifest.source, plans, approval, uploadWebsite, config.bucket))
+        await desktopPublicationSummary(manifest.source, plans, approval, uploadWebsite, config.bucket, config.origin))
       if (env.GITHUB_OUTPUT && config.githubApp) await appendFile(env.GITHUB_OUTPUT,
         `app-client-id=${config.githubApp.clientId}\napp-key-file=${config.githubApp.privateKeyFile}\n`)
       process.stdout.write(`desktop publish: verified ${route.target} ${manifest.source.version}; no credentials read or COS requests made\n`)

@@ -65,6 +65,10 @@ export function resolveDesktopAppId(env) {
   if (!/^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/u.test(appId)) {
     throw new Error(`desktop release environment: ${DESKTOP_APP_ID_ENV} must be a reverse-DNS identifier`)
   }
+  if (env.DSH_DESKTOP_AUTO_UPDATE_ENV?.trim() === 'production'
+    && appId !== 'com.kingsoftcloud.agentkit-studio') {
+    throw new Error(`desktop release environment: production ${DESKTOP_APP_ID_ENV} must be com.kingsoftcloud.agentkit-studio`)
+  }
   return appId
 }
 

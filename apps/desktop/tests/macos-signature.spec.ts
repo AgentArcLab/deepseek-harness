@@ -246,6 +246,16 @@ describe('desktop macOS release signature', () => {
     })).toThrow(/10 uppercase/u)
   })
 
+  it('requires Studio release identity while preserving local test identities', () => {
+    expect(resolveDesktopAppId({ DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
+      DSH_DESKTOP_APP_ID: 'com.kingsoftcloud.agentkit-studio' })).toBe('com.kingsoftcloud.agentkit-studio')
+    for (const appId of ['com.deepseek.harness', 'com.kingsoftcloud.agentkit-studio.local', 'com.example.desktop']) {
+      expect(() => resolveDesktopAppId({ DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DSH_DESKTOP_APP_ID: appId }))
+        .toThrow(/production DSH_DESKTOP_APP_ID/u)
+    }
+    expect(resolveDesktopAppId({ DSH_DESKTOP_APP_ID: 'com.example.fixture' })).toBe('com.example.fixture')
+  })
+
   it('requires one complete notarization credential strategy', () => {
     expect(resolveMacOSNotarizationEnvironment(RELEASE_ENVIRONMENT)).toEqual({
       appleApiKey: RELEASE_ENVIRONMENT.APPLE_API_KEY,

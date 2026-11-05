@@ -1,5 +1,7 @@
 /** Environment variable that selects the Desktop update deployment. */
 export const DESKTOP_AUTO_UPDATE_ENV: 'DSH_DESKTOP_AUTO_UPDATE_ENV'
+/** Environment variable that selects the production update and website origin. */
+export const DESKTOP_UPDATE_ORIGIN_ENV: 'DSH_DESKTOP_UPDATE_ORIGIN'
 
 /** Supported Desktop update deployment. */
 export type DesktopAutoUpdateEnvironment = 'test' | 'production'
@@ -17,9 +19,10 @@ export function desktopLatestInstallerFilename(target: DesktopAutoUpdateTarget):
 /**
  * Resolve the production website installer URL shared by approval, upload and purge.
  * @param target Supported Desktop target.
+ * @param origin Validated production HTTPS origin.
  * @returns Fixed production download URL.
  */
-export function desktopWebsiteInstallerUrl(target: DesktopAutoUpdateTarget): string
+export function desktopWebsiteInstallerUrl(target: DesktopAutoUpdateTarget, origin: string): string
 
 /** Public updater URL and object prefixes for one release target. */
 export interface DesktopAutoUpdateConfig {
