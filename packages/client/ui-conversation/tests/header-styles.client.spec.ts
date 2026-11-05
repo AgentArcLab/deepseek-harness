@@ -36,4 +36,11 @@ describe('conversation header geometry', () => {
     expect(css.match(/\.viewTabs\s*\{([^}]*)\}/)?.[1]).toContain('gap: 32px')
     expect(css.match(/\.tabs\s*\{([^}]*)\}/)?.[1]).toContain('gap: 16px 20px')
   })
+
+  it('preserves hero isolation while hiding a duplicate Todo dock under viewport status', () => {
+    expect(css).toMatch(/\.root\[data-phase='hero'\]\s*\{\s*isolation: isolate;\s*\}/)
+    expect(css).toContain('.root:has(:global([data-chat-status-layout])) :global([data-conversation-todo-panel])')
+    expect(css).toMatch(/\[data-conversation-todo-panel\]\)\s*\{\s*display: none;\s*\}/)
+  })
+
 })
