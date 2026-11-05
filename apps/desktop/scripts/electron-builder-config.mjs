@@ -120,7 +120,7 @@ export function createElectronBuilderConfig(
     appId,
     protocols: [{ name: 'DeepSeek Harness', schemes: ['dsh'] }],
     extraMetadata: {
-      ...(packagesWindows && productName === 'AgentKit Studio' ? { name: 'agentkit-studio-desktop' } : {}),
+      ...(productName === 'AgentKit Studio' ? { name: 'agentkit-studio-desktop' } : {}),
       dshDesktopAppId: appId,
       dshDesktopUpdateChannel: update?.channel ?? resolveDesktopUpdateChannel(env),
       ...(policy === undefined ? {} : { dshMandatoryUpdatePolicy: policy }),

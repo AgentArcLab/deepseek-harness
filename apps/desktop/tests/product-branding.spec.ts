@@ -27,8 +27,37 @@ it('ordinary DSH builds keep the official icon and name', () => {
   expect(config.mac.icon).toBe(fileURLToPath(new URL('../resources/icon-macos.png', import.meta.url)))
 })
 
-it('Windows Studio owns its Electron identity without migrating macOS state', () => {
-  const windows = { ...env, DSH_DESKTOP_APP_ID: 'com.kingsoftcloud.agentkit-studio', DSH_DESKTOP_TARGET_PLATFORM: 'win32', DSH_DESKTOP_TARGET_ARCH: 'x64', DSH_CLIENT_TITLE: 'AgentKit Studio', DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN: 'https://updates.example.com' }
+it('Studio owns its Electron identity without migrating DSH state', () => {
+  const windows = {
+    ...env,
+    DSH_DESKTOP_APP_ID: 'com.kingsoftcloud.agentkit-studio',
+    DSH_DESKTOP_TARGET_PLATFORM: 'win32',
+    DSH_DESKTOP_TARGET_ARCH: 'x64',
+    DSH_CLIENT_TITLE: 'AgentKit Studio',
+    DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
+    DSH_DESKTOP_UPDATE_ORIGIN: 'https://studio-updates.example.com',
+    DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN: 'https://updates.example.com',
+  }
   expect(createElectronBuilderConfig(windows, 'win32', 'x64').extraMetadata.name).toBe('agentkit-studio-desktop')
-  expect(createElectronBuilderConfig({ ...env, DSH_CLIENT_TITLE: 'AgentKit Studio' }, 'darwin', 'arm64').extraMetadata.name).toBeUndefined()
+
+  const darwin = createElectronBuilderConfig({
+    ...env,
+    DSH_DESKTOP_APP_ID: 'com.kingsoftcloud.agentkit-studio',
+    DSH_CLIENT_TITLE: 'AgentKit Studio',
+  }, 'darwin', 'arm64')
+  expect(darwin.appId).toBe('com.kingsoftcloud.agentkit-studio')
+  expect(darwin.productName).toBe('AgentKit Studio')
+  expect(darwin.extraMetadata.name).toBe('agentkit-studio-desktop')
+  expect(darwin.mac.extendInfo).not.toHaveProperty('CFBundleName')
+
+  expect(createElectronBuilderConfig(env, 'darwin', 'arm64').extraMetadata.name).toBeUndefined()
+  const officialWindows = createElectronBuilderConfig({
+    ...env,
+    DSH_DESKTOP_TARGET_PLATFORM: 'win32',
+    DSH_DESKTOP_TARGET_ARCH: 'x64',
+    DSH_DESKTOP_AUTO_UPDATE_ENV: 'test',
+    DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN: 'https://updates.example.com',
+    DSH_DESKTOP_MANDATORY_UPDATE_CONFIG: JSON.stringify({ allowedAuthOrigins: ['https://login.example.com'] }),
+  }, 'win32', 'x64')
+  expect(officialWindows.extraMetadata.name).toBeUndefined()
 })

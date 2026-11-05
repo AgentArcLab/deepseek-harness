@@ -165,7 +165,7 @@ Electron 拥有 `$DSH_HOME/profiles/desktop`。其 `dependencies` 包含 pnpm �
 
 Electron 根据应用语言选择类型化的八种[内置 Client 语言](../../packages/client/locale/README.zh.md)的 shell 文案，并回退到英文。macOS 应用包通过 `CFBundleLocalizations` 声明支持全部八种语言，让 macOS 根据用户的首选语言匹配初始应用语言。主界面仍优先使用已保存的 Client UI 语言偏好。Windows NSIS 安装器在 `installer/locales/` 下按语言保存独立 JSON 资源；打包从这些文件生成 NSIS 文案和安装器语言清单。全部内置语言资源的键、格式占位符和命令示例必须一致，`pnpm run check:i18n` 负责检查。原生安装器测试逐个构建并验证配置中的语言。账户平台页面和引导插图对中文以外的语言使用英文。在 Windows 上，主文档的语言会更新桌面菜单、恢复与更新提示。仓库 Client UI i18n 检查覆盖桌面端源码。
 
-Desktop 打包在官方客户端构建解析自身标题前，将 `DSH_CLIENT_TITLE` 保存为仅用于构建的 `DSH_DESKTOP_PRODUCT_NAME`，再把产品名称固定到“关于”面板和本地化 shell 文案中，包括原生菜单与恢复提示；默认名称为 DeepSeek Harness。Electron 的 `app.name` 可能保留内部包标识，因此 shell 文案不把它当作产品品牌。品牌文案不改变 Electron 的应用名称或用户数据目录，模型提供方名称也保持原样。
+Desktop 打包在官方客户端构建解析自身标题前，将 `DSH_CLIENT_TITLE` 保存为仅用于构建的 `DSH_DESKTOP_PRODUCT_NAME`，再把产品名称固定到“关于”面板和本地化 shell 文案中，包括原生菜单与恢复提示；默认名称为 DeepSeek Harness。Electron 的 `app.name` 可能保留内部包标识，因此 shell 文案不把它当作产品品牌。官方品牌保持 Electron 的应用名称与用户数据目录不变；AgentKit Studio 产品把该内部名称覆盖为 `agentkit-studio-desktop`，独占自己的单实例锁、用户数据目录与插件 profile，而会话、凭证与工作区仍保留在共享 DSH Home 中。模型提供方名称也保持原样。
 
 Windows 和 macOS 会在原生全屏切换及每次页面加载后向渲染器同步全屏状态，让浮层调整顶栏避让距离。Windows 的“应用”和“编辑”入口在全屏期间隐藏，退出全屏后恢复。文档只通过 Fullscreen API 进入全屏，帧转发把它提供给插件；Electron 随后让窗口全屏，同样的状态同步随之生效。
 
