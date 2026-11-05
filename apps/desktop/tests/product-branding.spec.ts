@@ -26,3 +26,9 @@ it('ordinary DSH builds keep the official icon and name', () => {
   expect(config.productName).toBe('DeepSeek Harness')
   expect(config.mac.icon).toBe(fileURLToPath(new URL('../resources/icon-macos.png', import.meta.url)))
 })
+
+it('Windows Studio owns its Electron identity without migrating macOS state', () => {
+  const windows = { ...env, DSH_DESKTOP_APP_ID: 'com.kingsoftcloud.agentkit-studio', DSH_DESKTOP_TARGET_PLATFORM: 'win32', DSH_DESKTOP_TARGET_ARCH: 'x64', DSH_CLIENT_TITLE: 'AgentKit Studio', DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN: 'https://updates.example.com' }
+  expect(createElectronBuilderConfig(windows, 'win32', 'x64').extraMetadata.name).toBe('agentkit-studio-desktop')
+  expect(createElectronBuilderConfig({ ...env, DSH_CLIENT_TITLE: 'AgentKit Studio' }, 'darwin', 'arm64').extraMetadata.name).toBeUndefined()
+})
