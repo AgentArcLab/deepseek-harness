@@ -11,7 +11,9 @@ vi.mock('electron', () => ({ app: { isPackaged: false } }))
 vi.mock('electron-updater', () => ({
   default: { autoUpdater: { autoDownload: true, autoInstallOnAppQuit: true } },
 }))
+vi.mock('../src/mac-full-update-cache.ts', () => ({ discardFullUpdateBlockmaps: vi.fn() }))
 
+const { discardFullUpdateBlockmaps } = await import('../src/mac-full-update-cache.ts')
 const { DesktopUpdateCoordinator } = await import('../src/update-coordinator.ts')
 
 describe('desktop release metadata', () => {
@@ -45,7 +47,10 @@ describe('desktop release metadata', () => {
 })
 
 const coordinators: InstanceType<typeof DesktopUpdateCoordinator>[] = []
-afterEach(() => { for (const item of coordinators.splice(0)) item.dispose() })
+afterEach(() => {
+  for (const item of coordinators.splice(0)) item.dispose()
+  vi.mocked(discardFullUpdateBlockmaps).mockClear()
+})
 
 function fixture(channel: 'nightly' | 'stable' = 'nightly', version = '1.1.0-alpha.1', discard?: (updater: AppUpdater) => Promise<void>) {
   const events = new EventEmitter()
@@ -148,6 +153,22 @@ describe('desktop update coordinator', () => {
       autoDownload: false, autoInstallOnAppQuit: false, channel: 'nightly',
       allowPrerelease: true, allowDowngrade: false,
     })
+  })
+
+  it('discards full-update blockmaps only after the current candidate passes its guards', async () => {
+    const f = fixture()
+    f.downloadUpdate.mockImplementationOnce(async () => {
+      f.events.emit('update-downloaded', { version: '1.0.0-other' })
+      expect(discardFullUpdateBlockmaps).not.toHaveBeenCalled()
+      f.events.emit('update-downloaded', { version: '1.1.0-rc.2' })
+      expect(discardFullUpdateBlockmaps).toHaveBeenCalledExactlyOnceWith({ version: '1.1.0-rc.2' })
+      expect(f.coordinator.state.phase).toBe('downloading')
+      return ['verified-package']
+    })
+    await f.coordinator.check()
+    await f.coordinator.download('1.1.0-rc.2')
+    expect(discardFullUpdateBlockmaps).toHaveBeenCalledOnce()
+    expect(f.coordinator.state).toEqual({ phase: 'ready', version: '1.1.0-rc.2' })
   })
 
   it('joins checks and downloads without retargeting a prepared release', async () => {
