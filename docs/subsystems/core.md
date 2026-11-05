@@ -1128,6 +1128,31 @@ Types: [Scoped](scope.md)
 
 Source: [`packages/core/agent/src/runtime-types.ts`](../../packages/core/agent/src/runtime-types.ts)
 
+<a id="agent-instructions-events"></a>
+
+### `agent-instructions/*` events
+
+<a id="agent-instructionstouch--emit"></a>
+
+#### `agent-instructions/touch` — emit
+
+Observe successful filesystem paths from an external execution owner. The caller supplies paths in this Agent's workspace, after its tool policies. Projection waits for the enclosing durable step and enters through pre-step.
+
+```ts cordis-catalog
+/**
+ * Observe successful filesystem paths from an external execution owner.
+ * The caller supplies paths in this Agent's workspace, after its tool policies.
+ * Projection waits for the enclosing durable step and enters through pre-step.
+ * @mode emit
+ * @param payload - Session owner and successfully observed paths; absolute paths preserve execution location.
+ */
+'agent-instructions/touch'(this: Scoped<Agent>, payload: { agent: Agent; paths: readonly string[] }): void
+```
+
+Types: [Scoped](scope.md)
+
+Source: [`packages/context/agent-instructions/src/index.ts`](../../packages/context/agent-instructions/src/index.ts)
+
 <a id="agent-preset-events"></a>
 
 ### `agent-preset/*` events

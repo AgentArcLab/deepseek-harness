@@ -6565,6 +6565,14 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
 /** Every harness event, sorted by name. */
 export const EVENT_API: readonly EventApiEntry[] = [
   {
+    name: 'agent-instructions/touch',
+    mode: 'emit',
+    signature: '\'agent-instructions/touch\'(this: Scoped<Agent>, payload: { agent: Agent; paths: readonly string[] }): void',
+    summary: 'Observe successful filesystem paths from an external execution owner.',
+    description: 'Observe successful filesystem paths from an external execution owner. The caller supplies paths in this Agent\'s workspace, after its tool policies. Projection waits for the enclosing durable step and enters through pre-step.',
+    parameters: [{ name: 'payload', description: 'Session owner and successfully observed paths; absolute paths preserve execution location.' }],
+  },
+  {
     name: 'agent-preset/catalog-changed',
     mode: 'emit',
     signature: '\'agent-preset/catalog-changed\'(): void',

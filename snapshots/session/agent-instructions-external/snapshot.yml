@@ -1,0 +1,13 @@
+version: 1
+scenario: agent-instructions-external
+profile: headless
+composition: agent-instructions-external
+recording: authored
+header:
+  class: agent-instructions-external
+  pin: true
+replay:
+  override: true
+platform: posix
+workspace:
+  setup: delimiter-path

@@ -22,8 +22,9 @@ import { isDeepStrictEqual } from 'node:util'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import type { ExecHostRegistry, ExecHostRunner } from '@deepseek-ai/dsh-exec-host'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import type { Scoped } from '@deepseek-ai/dsh-scope'
 import type { Session, UserMessage } from '@deepseek-ai/dsh-session'
-import type { ToolHostTarget, ToolExecution, ToolExecutionResult, ToolExecutionToken } from '@deepseek-ai/dsh-tools'
+import type { ToolExecution, ToolExecutionResult, ToolExecutionToken } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-tool-exec-host'
 import { Config, resolveConfig, workspaceBaselineIdentity, type ResolvedConfig } from './config.ts'
 import { executionHostHomeFiles, loadBaselineInstructionSet, type ExecutionHostFiles } from './files.ts'
@@ -176,6 +177,19 @@ function sameContextPayload(left: UserMessage, right: UserMessage): boolean {
 
 const FILE_TOUCH_TOOL_NAMES = new Set(['read', 'write', 'edit'])
 
+declare module '@deepseek-ai/cordis' {
+  interface Events {
+    /**
+     * Observe successful filesystem paths from an external execution owner.
+     * The caller supplies paths in this Agent's workspace, after its tool policies.
+     * Projection waits for the enclosing durable step and enters through pre-step.
+     * @mode emit
+     * @param payload - Session owner and successfully observed paths; absolute paths preserve execution location.
+     */
+    'agent-instructions/touch'(this: Scoped<Agent>, payload: { agent: Agent; paths: readonly string[] }): void
+  }
+}
+
 /** The file a successful file-tool call touched, in the execution host `exec.host` names. */
 function filePathFromExecution(exec: ToolExecution): string | undefined {
   if (!FILE_TOUCH_TOOL_NAMES.has(exec.name)) return undefined
@@ -191,7 +205,7 @@ export function apply(ctx: Context, config: Config): void {
   const baselinePreparations = new WeakMap<Session, BaselinePreparation>()
   const projectionLifecycle = new AbortController()
   /** A touched path and the target of the call that touched it; undefined for the local host. */
-  type ProjectionTouch = { agent: Agent; path: string; host: ToolHostTarget | undefined }
+  type ProjectionTouch = { agent: Agent; path: string; host: { readonly id: string; readonly cwd?: string } | undefined }
   let execHostSnapshot: {
     readonly execHosts: ExecHostRegistry
     readonly inspect: ExecHostRunner<ProjectSnapshotRequest, ProjectInstructionSnapshot>
@@ -488,6 +502,11 @@ export function apply(ctx: Context, config: Config): void {
     if (pending === undefined) stepTouches.set(session, [touch])
     else pending.push(touch)
   }
+
+  ctx.on('agent-instructions/touch', ({ agent, paths }) => {
+    const host = ctx.workingDirectory.host(agent.session)
+    for (const path of new Set(paths)) projectTouch({ agent, path, host })
+  })
 
   ctx.on('session/event', (session, event) => {
     if (event.type !== 'step/end') return
