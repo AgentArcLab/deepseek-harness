@@ -21,9 +21,18 @@ function loadBinding(): FlockBinding {
 
   let filename = 'system.node'
   if (platform === 'linux') {
-    // Node's report types omit the libc field supplied by Linux reports.
-    const report = process.report.getReport() as { header: { glibcVersionRuntime?: string } }
-    filename = join(report.header.glibcVersionRuntime ? 'glibc' : 'musl', filename)
+    // Node's report types omit the supported network-exclusion option.
+    const diagnosticReport = process.report as typeof process.report & { excludeNetwork: boolean }
+    const excludeNetwork = diagnosticReport.excludeNetwork
+    try {
+      // Libc detection must not reverse-resolve live network endpoints.
+      diagnosticReport.excludeNetwork = true
+      // Node's report types omit the libc field supplied by Linux reports.
+      const report = diagnosticReport.getReport() as { header: { glibcVersionRuntime?: string } }
+      filename = join(report.header.glibcVersionRuntime ? 'glibc' : 'musl', filename)
+    } finally {
+      diagnosticReport.excludeNetwork = excludeNetwork
+    }
   }
   const require = createRequire(import.meta.url)
   const manifest = require.resolve(`@deepseek-ai/node-addon-system-${platform}-${arch}/package.json`)
