@@ -179,6 +179,19 @@ test('import succeeds with native addons disabled', { timeout }, async (t) => {
   cleanExit(await child.waitForExit());
 });
 
+for (const initial of ['enabled', 'disabled']) {
+  for (const outcome of ['success', 'failure']) {
+    test(`Linux libc detection excludes networking and restores ${initial} after ${outcome}`, {
+      timeout,
+      skip: process.platform === 'linux' ? false : 'libc detection is Linux-only',
+    }, async (t) => {
+      const scope = resources(t);
+      const child = await childFixture(t, scope, 'flock-libc-report.js', [initial, outcome]);
+      cleanExit(await child.waitForExit());
+    });
+  }
+}
+
 for (const platform of ['win32', 'freebsd']) {
   test(`calling flock on ${platform} rejects without loading an addon`, { timeout }, async (t) => {
     const scope = resources(t);
