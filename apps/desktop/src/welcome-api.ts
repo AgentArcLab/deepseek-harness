@@ -70,6 +70,9 @@ export interface WelcomeAuthentication {
  * @param authentication - current account and independently stored API-key facts.
  * @returns true only when neither authentication route is configured.
  */
-export function needsWelcome(authentication: WelcomeAuthentication): boolean {
+export function needsWelcome(authentication: WelcomeAuthentication, productBundles: readonly string[] = []): boolean {
+  // Studio owns model setup in its plugin. This controls onboarding only;
+  // Host authentication and native tool permissions are unchanged.
+  if (productBundles.includes('@kingsoftcloud/agentkit-studio')) return false
   return !authentication.loggedIn && !authentication.hasApiKey
 }

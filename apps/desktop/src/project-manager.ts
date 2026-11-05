@@ -90,7 +90,7 @@ export class DesktopProjectManager {
       // Validation only: an unreadable or mismatched runtime descriptor stops preparation before the Host starts.
       readDesktopRuntime(this.runtime.dsh)
       migrateProfileSettings(this.paths.profile)
-      createPluginProfile(this.paths.profile)
+      createPluginProfile(this.paths.profile, readRuntimeProfileBundles(this.runtime.dsh))
       removeLinkProjections(this.paths.profile)
     })
   }
@@ -176,6 +176,21 @@ export function createDevelopmentProjectMetadata(projectDir: string, release: De
 }
 
 /** Create the first external plugin profile without running a package manager. */
-export function createPluginProfile(projectDir: string): void {
-  initProfile(projectDir, WEB_PROFILE.bundles)
+export function createPluginProfile(projectDir: string, bundles: readonly string[] = WEB_PROFILE.bundles): void {
+  initProfile(projectDir, [...bundles])
+}
+
+/** Product defaults travel with the sealed runtime, never with launch-time environment. */
+export function readRuntimeProfileBundles(runtimeDir: string): string[] {
+  const manifestPath = join(runtimeDir, 'package.json')
+  // Preserve the older runtime's default profile; byte qualification remains
+  // the runtime verifier's job rather than every profile metadata operation.
+  if (!existsSync(manifestPath)) return [...WEB_PROFILE.bundles]
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as { dsh?: { profile?: { bundles?: unknown } } }
+  const bundles = manifest.dsh?.profile?.bundles
+  if (bundles === undefined) return [...WEB_PROFILE.bundles]
+  if (!Array.isArray(bundles) || bundles.some(value => typeof value !== 'string' || value.trim() === '')) {
+    throw new Error('desktop runtime: invalid bundled product profile')
+  }
+  return [...new Set([...WEB_PROFILE.bundles, ...bundles])]
 }
