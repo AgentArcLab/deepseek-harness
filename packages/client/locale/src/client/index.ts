@@ -51,6 +51,24 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 /** Locale dictionary: flat key to template string ({name} placeholders). */
 export type LocaleDict = Record<string, string>
 
+/** Parse the optional public build input before it reaches typed registry calls. */
+function parseBuildCopy(source: string): Record<string, Record<string, LocaleDict>> {
+  const record = (value: unknown): value is Record<string, unknown> =>
+    value !== null && typeof value === 'object' && !Array.isArray(value)
+  const value: unknown = JSON.parse(source)
+  if (!record(value)) throw new Error('Invalid product copy')
+  return Object.fromEntries(Object.entries(value).map(([namespace, dictionaries]) => {
+    if (!namespace || !record(dictionaries)) throw new Error('Invalid product copy')
+    return [namespace, Object.fromEntries(Object.entries(dictionaries).map(([locale, entries]) => {
+      if (!record(entries)) throw new Error('Invalid product copy')
+      return [locale, Object.fromEntries(Object.entries(entries).map(([key, template]) => {
+        if (typeof template !== 'string') throw new Error('Invalid product copy')
+        return [key, template]
+      }))]
+    }))]
+  }))
+}
+
 /** Input accepted when a language-pack plugin adds a selectable language. */
 export interface LanguageRegistration {
   /** Stable BCP 47-style id stored as the locale preference. */
@@ -165,6 +183,7 @@ function syncDocumentLanguage(snapshot: LocaleSnapshot): void {
  */
 export class LocaleRuntime {
   private dicts = new Map<string, Map<string, LocaleDict>>()
+  private overrides = new Map<string, Map<string, LocaleDict[]>>()
   private bound = new Map<string, Translate>()
   private catalog = new Map<string, LocaleDefinition>()
   private fallbackChains = new Map<string, readonly LocaleId[]>()
@@ -192,6 +211,19 @@ export class LocaleRuntime {
     this.provisional = resolveInitialLocale(locales, bootstrap?.languages)
     this.preference = bootstrap?.preference ?? undefined
     this.snapshot = Object.freeze({ active: this.resolveActive(), locales, revision: 0 })
+    const buildCopy = process.env.DSH_CLIENT_LOCALE_OVERRIDES
+    if (buildCopy !== undefined && buildCopy !== '') {
+      const disposers: (() => void)[] = []
+      try {
+        for (const [namespace, dictionaries] of Object.entries(parseBuildCopy(buildCopy))) {
+          disposers.push(this.override(namespace, dictionaries))
+        }
+      } catch {
+        for (const dispose of disposers.reverse()) dispose()
+        throw new Error('locale: invalid public build copy configuration')
+      }
+      ctx.effect(() => () => { for (const dispose of disposers.reverse()) dispose() }, 'locale: product build copy')
+    }
     if (host !== undefined) {
       ctx.effect(() => host.subscribe(() => { this.adopt(host) }), 'locale: settings scope adoption')
       this.adopt(host)
@@ -441,6 +473,46 @@ export class LocaleRuntime {
   }
 
   /**
+   * Contribute partial product copy without replacing dictionary ownership.
+   * Last contribution wins per locale/key; disposal reveals earlier copy.
+   * @param ns - namespace, which may register before or after this contribution.
+   * @param dicts - locale dictionaries; values must be string templates.
+   * @returns idempotent disposer removing only this contribution.
+   * @throws when locales are missing, malformed or duplicated after case folding.
+   */
+  override(ns: string, dicts: Record<string, LocaleDict>): () => void {
+    const pairs: [string, LocaleDict][] = []
+    const seen = new Set<string>()
+    for (const [locale, entries] of Object.entries(dicts)) {
+      const key = localeKey(locale)
+      if (!LOCALE_ID_PATTERN.test(locale) || seen.has(key)) throw new Error('locale: invalid copy contribution')
+      seen.add(key)
+      pairs.push([key, Object.freeze(Object.fromEntries(Object.entries(entries)))])
+    }
+    if (!pairs.length) throw new Error('locale: empty copy contribution')
+    let locales = this.overrides.get(ns)
+    if (!locales) { locales = new Map(); this.overrides.set(ns, locales) }
+    const installed = pairs.map(([locale, entries]) => {
+      const stack = locales.get(locale) ?? []
+      stack.push(entries)
+      locales.set(locale, stack)
+      return { locale, entries, stack }
+    })
+    this.publish(this.snapshot.active, false)
+    let active = true
+    return () => {
+      if (!active) return
+      active = false
+      for (const { locale, entries, stack } of installed) {
+        stack.splice(stack.indexOf(entries), 1)
+        if (!stack.length) locales.delete(locale)
+      }
+      if (!locales.size) this.overrides.delete(ns)
+      this.publish(this.snapshot.active, false)
+    }
+  }
+
+  /**
    * Bind a declared namespace to a translate function typed to its
    * dictionary key union (plus the shared common vocabulary) — the same key
    * domain the framework-injected `t` seat carries. The returned reference
@@ -480,6 +552,10 @@ export class LocaleRuntime {
   private lookup(ns: string, key: string, chain: readonly LocaleId[]): string | undefined {
     const locales = this.dicts.get(ns)
     for (const locale of chain) {
+      const stack = this.overrides.get(ns)?.get(localeKey(locale)) ?? []
+      let replacement: string | undefined
+      for (const entries of stack) if (Object.hasOwn(entries, key)) replacement = entries[key]
+      if (replacement !== undefined) return replacement
       const value = locales?.get(localeKey(locale))?.[key]
       if (value !== undefined) return value
     }

@@ -39,6 +39,12 @@ kind: "package-reference"
 
 用已合并进 `LocaleNamespaceMap` 的命名空间调用 `ctx.locale.register(ns, { zh, en, ja })`；编译器会对照该命名空间的类型化键并集检查每个键，并要求两个基础 locale（`zh` 和 `en`）齐全。其他 locale id 为可选项，其字典同样按该命名空间的键检查。消费方通过 `ctx.locale.bind(ns)` 或框架注入的 `t` 席位翻译。UI 已挂载后再注册的字典无需重新挂载即可生效。翻译必须原样保留命名占位符、斜杠命令和 API 字段名；`pnpm run check:i18n` 检查仓库内的字典，并拒绝语言资源中的零宽空格（U+200B）和字节顺序标记（U+FEFF）。
 
+### 产品文案贡献
+
+产品插件可通过 `ctx.locale.override(ns, { en: { key: 'Copy' }, zh: { key: '文案' } })` 贡献部分文案，并通过 `ctx.effect` 持有返回的释放函数。同一 locale 和键以后注册的贡献优先；释放某个所有者后，恢复此前的贡献，最后回到原生字典。空字符串有效，字典归属和语言偏好保持不变，已挂载的翻译席位会在贡献注册和移除时刷新。
+
+显式产品构建可提供公开的 `DSH_CLIENT_LOCALE_OVERRIDES` JSON，按命名空间 → locale → 字符串模板组织。未提供时，官方字典保持不变。官方构建记录包含此公开输入。`DSH_CLIENT_BRAND_MARK_URL` 单独提供会话 hero 的初始图片回退；未提供时保留原生动画标识。运行时槽位贡献仍优先。
+
 ### 解析包文本
 
 使用 `ctx.locale.resolveText(text)` 解析 [`LocalizedText`](../../util/package-manifest/README.zh.md)，例如已安装插件的标题与描述。字面字符串原样返回。翻译映射使用小写语言 id，必须提供 `en` 回退值，并沿当前语言声明的回退链查找。它们不查询或注册命名空间字典。

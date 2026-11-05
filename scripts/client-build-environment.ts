@@ -143,11 +143,11 @@ export function officialClientBuildEnvironment(
   root: string,
   environment: NodeJS.ProcessEnv = process.env,
 ): Readonly<Record<`DSH_CLIENT_${string}`, string>> {
-  return {
+  return resolveClientBuildEnvironment({
+    ...environment,
     DSH_CLIENT_COMMIT_HASH: repositoryCommitHash(root, environment),
     DSH_CLIENT_VERSION: repositoryVersion(root),
-    ...OFFICIAL_CLIENT_BUILD_ENVIRONMENT,
-  }
+  }, 'official')
 }
 
 /** Digest of every client artifact produced by the complete root build. */
@@ -201,10 +201,15 @@ export function resolveClientBuildEnvironment(
     if (version === undefined) {
       throw new Error(`${CLIENT_VERSION_VARIABLE} is required for the ${profile} client build profile`)
     }
+    const product: Record<string, string> = {}
+    for (const name of ['DSH_CLIENT_LOCALE_OVERRIDES', 'DSH_CLIENT_BRAND_MARK_URL']) {
+      const value = environment[name]
+      if (value !== undefined) product[name] = value
+    }
     return {
       DSH_CLIENT_COMMIT_HASH: commitHash,
       DSH_CLIENT_VERSION: version,
-      ...(profile === 'official' ? OFFICIAL_CLIENT_BUILD_ENVIRONMENT : {
+      ...(profile === 'official' ? { ...OFFICIAL_CLIENT_BUILD_ENVIRONMENT, ...product } : {
         DSH_CLIENT_BUILD_PROFILE: 'local',
         ...(environment.DSH_CLIENT_GIT_DIRTY === 'true' ? { DSH_CLIENT_GIT_DIRTY: 'true' } : {}),
       }),
