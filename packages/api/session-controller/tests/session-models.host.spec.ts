@@ -682,7 +682,8 @@ describe('Web session model selection', () => {
     expectValue(await remote.selectModel(request({
       sessionId, provider: 'deepseek-official', model: 'deepseek-chat', saveDefault: false,
     })))
-    expect(currentSelection(ctx, sessionId)).toEqual({ provider: 'deepseek-official', model: 'deepseek-chat', reasoningEffort: 'high' })
+    // rc1 installs the requested selection; an adapter-owned effort default applies at call time.
+    expect(currentSelection(ctx, sessionId)).toEqual({ provider: 'deepseek-official', model: 'deepseek-chat' })
     expect(saved).toHaveLength(1)
 
     // A refused selection never becomes anyone's default.

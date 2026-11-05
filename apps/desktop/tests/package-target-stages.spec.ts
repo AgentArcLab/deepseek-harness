@@ -449,7 +449,8 @@ it('preserves the product shell title through the official client build environm
   await packageTarget(parseDesktopPackageInvocation(['mac-arm64', '--unsigned'], 'darwin', 'arm64'), {
     ...environment, DSH_CLIENT_TITLE: 'AgentKit Studio',
   }, run)
-  const build = run.run.mock.calls.find(call => call[0] === 'run build:official')![3].env
+  // rc1 selects the local profile build for unsigned macOS targets; both stages share the build environment.
+  const build = run.run.mock.calls.find(call => call[0] === 'run build --profile local')![3].env
   const official = officialClientBuildEnvironment(process.cwd(), build)
   const child = clientBuildProcessEnvironment(build, official)
   expect(child.DSH_CLIENT_TITLE).toBe('DeepSeek Harness')
