@@ -1137,6 +1137,22 @@ Source: [`packages/core/agent/src/runtime-types.ts`](../../packages/core/agent/s
 
 ### `agent-preset/*` events
 
+<a id="agent-presetcatalog-changed--emit"></a>
+
+#### `agent-preset/catalog-changed` — emit
+
+A declaration finished activation or was removed; roster consumers re-read.
+
+```ts cordis-catalog
+/**
+ * A declaration finished activation or was removed; roster consumers re-read.
+ * @mode emit
+ */
+'agent-preset/catalog-changed'(): void
+```
+
+Source: [`packages/preset/agent-preset-registry/src/types.ts`](../../packages/preset/agent-preset-registry/src/types.ts)
+
 <a id="agent-presetselected--emit"></a>
 
 #### `agent-preset/selected` — emit
