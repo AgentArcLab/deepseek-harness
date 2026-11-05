@@ -1,18 +1,31 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, relative } from 'node:path'
+import { createRequire } from 'node:module'
+import type { WriteStream } from 'node:fs'
+import { dirname, join, relative } from 'node:path'
+import { finished } from 'node:stream/promises'
 import { expect, it } from 'vitest'
 import { desktopRuntimeFileExclusion } from '../scripts/runtime-file-policy.ts'
 import { verifyDesktopRuntime, writeDesktopRuntime } from '../src/runtime-tree.ts'
 import { runtimeFixture } from './runtime-fixture.ts'
+import { verifyRuntimeArchive } from '../scripts/verify-runtime-archive.ts'
+
+const require = createRequire(import.meta.url)
+const builderRequire = createRequire(require.resolve('app-builder-lib'))
+const { createPackageWithOptions } = builderRequire('@electron/asar') as {
+  createPackageWithOptions: (source: string, destination: string, options: object) => Promise<WriteStream>
+}
 
 const windows = { platform: 'win32' as const, arch: 'x64' }
 
 it('omits development artifacts while preserving executable modules, assets and license files', async () => {
   const root = mkdtempSync(join(tmpdir(), 'desktop-file-policy-'))
   const source = join(root, 'source')
-  const output = join(root, 'output')
+  const output = join(root, 'archive-input', 'dsh')
   const removed = [
+    '.coveralls.yml', '.coveralls.yaml',
+    'debug/.coveralls.yml', 'debug/.coveralls.yaml',
+    'compression/node_modules/debug/.coveralls.yml',
     'example/index.d.ts', 'example/index.d.mts', 'example/index.d.cts',
     'example/index.js.map', 'example/index.mjs.map', 'example/index.cjs.map',
     'example/style.css.map', 'example/index.d.ts.map', 'example/index.d.mts.map',
@@ -38,6 +51,7 @@ it('omits development artifacts while preserving executable modules, assets and 
     'example/source.ts', 'example/src/entry.ts', 'example/test/runtime-fixture.json',
     'example/locale.json', 'example/data.map', 'example/module.wasm',
     'example/package.json', 'example/LICENSE', 'example/NOTICE', 'example/README.md',
+    'example/.coveralls.yml.js', '@earendil-works/pi-ai/dist/providers/data/.manifest.json',
     'example/native.lib', 'example/native.obj', 'example/symbols.pdb',
     'fs-ext/build/Release/fs_ext.node', 'fs-ext/build/Release/runtime.dll',
     'node-pty/prebuilds/win32-x64/conpty.node',
@@ -75,6 +89,9 @@ it('omits development artifacts while preserving executable modules, assets and 
     for (const path of retained) expect(readFileSync(join(output, 'node_modules', path), 'utf8'), path).toBe(`payload:${path}`)
     const sealed = writeDesktopRuntime(output, runtime.release, runtime.sharedPackages.map(entry => entry.name))
     expect(await verifyDesktopRuntime(output, runtime.release.version)).toEqual(sealed)
+    const archive = join(root, 'app.asar')
+    await finished(await createPackageWithOptions(dirname(output), archive, {}))
+    await expect(verifyRuntimeArchive(archive, sealed)).resolves.toBeUndefined()
     expect(readFileSync(join(modules, removed[0]!), 'utf8')).toBe(`payload:${removed[0]}`)
   } finally {
     rmSync(root, { recursive: true, force: true })
@@ -82,6 +99,7 @@ it('omits development artifacts while preserving executable modules, assets and 
 })
 
 it('applies package-specific rules inside scoped and nested dependency containers', () => {
+  expect(desktopRuntimeFileExclusion('outer\\node_modules\\debug\\.coveralls.yml', windows, 'win32-x64')).toBeDefined()
   expect(desktopRuntimeFileExclusion('outer/node_modules/@mixmark-io/domino/test/data.html', windows, 'win32-x64')).toBeDefined()
   expect(desktopRuntimeFileExclusion('outer/node_modules/@mixmark-io/domino/.yarn/plugin.cjs', windows, 'win32-x64')).toBeDefined()
   expect(desktopRuntimeFileExclusion('@mixmark-io/domino/.yarn', windows, 'win32-x64')).toBeDefined()

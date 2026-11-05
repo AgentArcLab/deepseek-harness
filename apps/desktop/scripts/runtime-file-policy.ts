@@ -1,7 +1,7 @@
 /** Desktop-only omissions from already installed production npm packages. */
 
 /**
- * Identify build, diagnostic and other-platform files omitted from the immutable Desktop runtime.
+ * Identify build, diagnostic and CI reporting files omitted before the Desktop runtime is sealed.
  * Unrecognized assets and target runtime binaries are retained. Paths name the copied
  * node_modules tree, including nested package containers.
  * @param path - Path relative to the production node_modules directory.
@@ -16,7 +16,8 @@ export function desktopRuntimeFileExclusion(
   if (parts.some(part => ['.bin', '.pnpm', '.modules.yaml', '.pnpm-workspace-state-v1.json'].includes(part))) {
     return 'package-manager metadata'
   }
-  const file = parts.at(-1)!
+  const file = parts.at(-1) ?? ''
+  if (/^\.coveralls\.ya?ml$/u.test(file)) return 'package CI configuration'
   if (/\.(?:[cm]?[jt]s|css)\.map$/u.test(file)) return 'source map'
   if (/\.d\.[cm]?ts$/u.test(file)) return 'TypeScript declaration'
   if (/\.tsbuildinfo$/u.test(file)) return 'TypeScript build cache'
