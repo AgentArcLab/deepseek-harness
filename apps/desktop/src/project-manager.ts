@@ -22,8 +22,9 @@ import {
 import type { DesktopPaths } from './paths.ts'
 import type { DesktopRelease } from './release.ts'
 import { readDesktopRuntime } from './runtime-tree.ts'
-import { initProfile, removeLinkProjections, sanitizeProfile } from '@deepseek-ai/dsh-app-boot'
-import { PROFILE_TEMPLATES, type ProfileTemplate } from '@deepseek-ai/dsh-official-bundles'
+import {
+  initProfile, PROFILE_TEMPLATES, readProfileManifest, removeLinkProjections, sanitizeProfile, writeProfileManifest, type ProfileTemplate,
+} from '@deepseek-ai/dsh-app-boot'
 
 const PROJECT_NAME = '@deepseek-ai/dsh-desktop-runtime'
 const DSH_PACKAGE = '@deepseek-ai/dsh'
@@ -175,9 +176,36 @@ export function createDevelopmentProjectMetadata(projectDir: string, release: De
   writeFileSync(join(projectDir, 'pnpm-workspace.yaml'), workspaceFile(), { mode: 0o600 })
 }
 
-/** Create the first external plugin profile without running a package manager. */
+/**
+ * Initialize profile files and add newly shipped product bundles once, without installing packages.
+ * Later deactivation, including native recovery, survives subsequent launches.
+ * @param projectDir - Desktop-owned external plugin profile directory.
+ * @param bundles - Default bundle list from the packaged runtime.
+ */
 export function createPluginProfile(projectDir: string, bundles: readonly string[] = WEB_PROFILE.bundles): void {
   initProfile(projectDir, [...bundles])
+  const products = bundles.filter(name => !WEB_PROFILE.bundles.includes(name))
+  if (products.length === 0) return
+  const historyPath = join(projectDir, 'desktop-product-bundles.json')
+  const history: unknown = existsSync(historyPath) ? JSON.parse(readFileSync(historyPath, 'utf8')) : []
+  if (!Array.isArray(history) || history.some(name => typeof name !== 'string' || name.trim() === '')) {
+    throw new Error('desktop project: invalid product bundle activation history')
+  }
+  const added = products.filter(name => !history.includes(name))
+  if (added.length === 0) return
+  const manifest = readProfileManifest('dsh', projectDir)
+  const current = manifest.dsh?.profile?.bundles ?? []
+  if (!Array.isArray(current) || current.some(name => typeof name !== 'string' || name.trim() === '')) {
+    throw new Error('desktop project: invalid profile bundle list')
+  }
+  const missing = added.filter(name => !current.includes(name))
+  if (missing.length > 0) writeProfileManifest(projectDir, {
+    ...manifest,
+    dsh: { ...manifest.dsh, profile: { ...manifest.dsh?.profile, bundles: [...current, ...missing] } },
+  })
+  // Persist after the manifest so an interrupted launch can retry the addition.
+  // Remember observed defaults even when recovery later disables the bundle.
+  writeJson(historyPath, [...new Set([...(history as string[]), ...products])])
 }
 
 /** Product defaults travel with the sealed runtime, never with launch-time environment. */
@@ -192,5 +220,5 @@ export function readRuntimeProfileBundles(runtimeDir: string): string[] {
   if (!Array.isArray(bundles) || bundles.some(value => typeof value !== 'string' || value.trim() === '')) {
     throw new Error('desktop runtime: invalid bundled product profile')
   }
-  return [...new Set([...WEB_PROFILE.bundles, ...bundles])]
+  return [...new Set([...WEB_PROFILE.bundles, ...(bundles as string[])])]
 }
