@@ -598,6 +598,13 @@ async list(): Promise<AgentPreset[]>
  */
 async resolve(id?: string): Promise<AgentPreset>
 
+/** Snapshot a usable preset's declared rows for a derived local composition.
+ * The registry owns validation and preserves Loader expressions and group isolation.
+ * @param id Existing base preset identity.
+ * @returns Independent rows; editing them cannot change the registered base.
+ */
+async pluginsFor(id: string): Promise<PresetDefinition['plugins']>
+
 /** Read one declaration's child plugin list as YAML, for viewing only.
  * @param agentPreset Preset identity.
  * @returns The declared composition beside its published metadata.
