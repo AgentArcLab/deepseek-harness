@@ -5973,6 +5973,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'payload', description: '.error - persistence, setup, or publication failure.' }],
   },
   {
+    name: 'agent-preset/catalog-changed',
+    mode: 'emit',
+    signature: '\'agent-preset/catalog-changed\'(): void',
+    summary: 'A declaration finished activation or was removed; roster consumers re-read.',
+    description: 'A declaration finished activation or was removed; roster consumers re-read.',
+    parameters: [],
+  },
+  {
     name: 'agent-preset/selected',
     mode: 'emit',
     signature: '\'agent-preset/selected\'(sessionId: SessionId, agentPreset: string): void',
@@ -11322,7 +11330,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SessionSelectModelRequest',
-    declaration: 'export interface SessionSelectModelRequest extends ModelSelection {\n    readonly sessionId: SessionId;\n}',
+    declaration: 'export interface SessionSelectModelRequest extends ModelSelection {\n    readonly sessionId: SessionId;\n    readonly saveDefault?: boolean;\n}',
   },
   {
     name: 'SessionSelectModelValue',
