@@ -78,6 +78,18 @@ function fixture(channel: 'nightly' | 'stable' = 'nightly', version = '1.1.0-alp
 }
 
 describe('desktop update coordinator', () => {
+  it('retains actual download bytes independently of the full installer size', async () => {
+    const f = fixture()
+    f.downloadUpdate.mockImplementationOnce(async () => {
+      f.events.emit('download-progress', { percent: 100, transferred: 1048576, total: 1048576 })
+      f.events.emit('update-downloaded', { version: '1.1.0-rc.2' })
+      return ['verified-package']
+    })
+    await f.coordinator.check()
+    await f.coordinator.download('1.1.0-rc.2')
+    expect(f.states).toContainEqual({ phase: 'verifying', version: '1.1.0-rc.2', percent: 100,
+      transferredBytes: 1048576, totalDownloadBytes: 1048576 })
+  })
   it.each(['stop-failed', 'fullscreen-timeout'] as const)('keeps safe %s diagnostics separate and clears them on an explicit retry', async (kind) => {
     const f = fixture()
     await f.coordinator.check()

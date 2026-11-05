@@ -60,6 +60,9 @@ export interface DesktopUpdateState {
   /** Main-owned diagnostics without subprocess output or credentials; hidden until expanded. */
   readonly technicalDetails?: string
   readonly percent?: number
+  /** Actual updater download bytes; differential progress excludes bytes copied from the old installer. */
+  readonly transferredBytes?: number
+  readonly totalDownloadBytes?: number
   readonly failedOperation?: 'check' | 'download' | 'install' | 'configuration'
   /** Main-owned preparation cause; UI wording is selected by the active locale. */
   readonly preparationFailure?: DesktopUpdatePreparationFailureKind

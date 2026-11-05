@@ -5,6 +5,12 @@ import { describe, expect, it } from 'vitest'
 import { DesktopUpdateJournal, desktopUpdateJournalState } from '../src/update-journal.ts'
 
 describe('desktop qualification update journal', () => {
+  it('keeps completed download byte counters for differential qualification', () => {
+    expect(desktopUpdateJournalState({ phase: 'verifying', version: '1.2.3', percent: 100,
+      transferredBytes: 1024, totalDownloadBytes: 1024 })).toEqual({ phase: 'verifying', targetVersion: '1.2.3',
+      transferredBytes: 1024, totalDownloadBytes: 1024 })
+    expect(desktopUpdateJournalState({ phase: 'verifying', transferredBytes: NaN, totalDownloadBytes: -1 })).toEqual({ phase: 'verifying' })
+  })
   it('keeps both versions in separate files in the shared evidence directory', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'dsh-update-journal-'))
     try {
