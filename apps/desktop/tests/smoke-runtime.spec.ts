@@ -104,6 +104,13 @@ it('uses the private readiness Cookie for every packaged runtime HTTP probe', as
     return { stdout: '', stderr: '' }
   })
   vi.spyOn(console, 'log').mockImplementation(() => {})
+  let bundle = ''
+  let probe = ''
+  boundary.stop.mockImplementation(async () => {
+    const root = join(smokeHome!, 'profiles', 'desktop', 'node_modules', 'desktop-runtime-smoke-plugin')
+    bundle = readFileSync(join(root, 'bundle.yml'), 'utf8')
+    probe = readFileSync(join(root, 'probe.js'), 'utf8')
+  })
   await smokeDesktopRuntime(join(root, 'payload'), process.execPath, runtime, {}, resources)
   expect(requests.map(request => request.path)).toEqual([
     '/', '/desktop-smoke', '/desktop-smoke-install', '/desktop-smoke-installed', '/desktop-smoke-skills',
@@ -112,6 +119,11 @@ it('uses the private readiness Cookie for every packaged runtime HTTP probe', as
   ])
   expect(requests.every(request => request.cookie === cookie)).toBe(true)
   expect(boundary.stop).toHaveBeenCalledOnce()
+  expect(bundle).toContain('desktop-runtime-smoke-plugin/probe')
+  expect(bundle).toContain('inject: [webServer, officeKit, pluginManager, skills]')
+  expect(probe).toContain("['webServer', 'officeKit', 'skills']")
+  expect(bundle).not.toContain('officeToPdf')
+  expect(probe).not.toContain('officeToPdf')
   expect(smokeHome).toBeDefined()
   expect(existsSync(smokeHome!)).toBe(false)
 })

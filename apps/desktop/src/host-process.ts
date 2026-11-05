@@ -225,6 +225,9 @@ export class DesktopHostProcess {
   })
   private exitPromise: Promise<void> | undefined
   private stderr = ''
+  /** Bounded child stderr for startup failure diagnostics, without modifying child lifecycle. */
+  get diagnosticOutput(): string { return this.stderr }
+
   private failureReported = false
   private stopping = false
   private shutdownCompleted = false

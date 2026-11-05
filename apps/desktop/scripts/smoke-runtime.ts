@@ -56,6 +56,7 @@ export async function smokeDesktopRuntime(
   try {
     writeFileSync(join(home, 'npmrc'), '')
     createPluginProfile(profile)
+    const probe = join(home, 'plugin-probe.json')
     const pluginName = 'desktop-runtime-smoke-plugin'
     const plugin = join(home, pluginName)
     mkdirSync(plugin, { recursive: true })
@@ -95,9 +96,24 @@ export function apply(ctx) {
     const cordis = runtime.sharedPackages.find(entry => entry.name === '@deepseek-ai/cordis')
     if (cordis === undefined) throw new Error('desktop runtime: missing shared Cordis package')
     writeFileSync(join(plugin, 'package.json'), JSON.stringify({
-      name: pluginName, version: '1.0.0', type: 'module', exports: './index.js',
+      name: pluginName, version: '1.0.0', type: 'module', exports: { '.': './index.js', './probe': './probe.js' },
       peerDependencies: { '@deepseek-ai/cordis': cordis.version }, dsh: { bundle: { patch: './bundle.yml' } },
     }))
+    writeFileSync(join(plugin, 'probe.js'), `
+import { Context } from '@deepseek-ai/cordis'
+import { writeFileSync } from 'node:fs'
+const state = { imported: true, applied: false, sharedContext: false, services: {} }
+const save = () => writeFileSync(${JSON.stringify(probe)}, JSON.stringify(state))
+save()
+export function apply(ctx) {
+  state.applied = true
+  state.sharedContext = ctx instanceof Context
+  save()
+  for (const service of ['webServer', 'officeKit', 'skills']) {
+    ctx.inject([service], () => { state.services[service] = true; save() })
+  }
+}
+`)
     writeFileSync(join(plugin, 'index.js'), `
 import { Context } from '@deepseek-ai/cordis'
 import { inspect } from 'node:util'
@@ -172,7 +188,7 @@ export function apply(ctx) {
   }
 }
 `)
-    writeFileSync(join(plugin, 'bundle.yml'), '- insert:\n    - id: desktop-runtime-smoke-plugin\n      name: desktop-runtime-smoke-plugin\n      inject: [webServer, officeKit, pluginManager, skills]\n')
+    writeFileSync(join(plugin, 'bundle.yml'), '- insert:\n    - id: desktop-runtime-smoke-probe\n      name: desktop-runtime-smoke-plugin/probe\n    - id: desktop-runtime-smoke-plugin\n      name: desktop-runtime-smoke-plugin\n      inject: [webServer, officeKit, pluginManager, skills]\n')
     cpSync(plugin, join(profile, 'node_modules', pluginName), { recursive: true })
     const manifest = JSON.parse(readFileSync(join(profile, 'package.json'), 'utf8')) as {
       dependencies?: Record<string, string>
@@ -207,7 +223,15 @@ export function apply(ctx) {
       await pluginResponse.body?.cancel().catch(() => undefined)
       await new Promise(done => setTimeout(done, 200))
     }
-    if (!pluginReady) throw new Error(`desktop runtime: plugin HTTP route failed after 30 seconds (HTTP ${pluginStatus})`)
+    if (!pluginReady) {
+      let state: unknown = { imported: false }
+      try { state = JSON.parse(readFileSync(probe, 'utf8')) } catch { /* No imported probe is itself diagnostic. */ }
+      // This child uses an isolated credential-free profile. Still scrub authentication URLs and key fields.
+      const diagnostic = host.diagnosticOutput.replace(/https?:\/\/[^\s]+/gu, '[url]')
+        .replace(/((?:token|secret|password|api[-_]?key|authorization)\s*[:=]\s*)[^\s,;]+/giu, '$1[redacted]')
+      console.error('desktop runtime: plugin readiness evidence', JSON.stringify(state), diagnostic)
+      throw new Error(`desktop runtime: plugin HTTP route failed after 30 seconds (HTTP ${pluginStatus})`)
+    }
     const installation = await fetch(new URL('/desktop-smoke-install', ready.url), {
       headers: { cookie }, signal: AbortSignal.timeout(120_000),
     })
