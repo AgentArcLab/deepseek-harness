@@ -21,4 +21,11 @@ describe('Transcript scroll overflow', () => {
     expect(rule(css, '.scroll')).toMatch(/overflow-x:\s*clip/)
     expect(rule(css, '.scroll:is(:global([data-conversation-scroll]) *)')).toMatch(/overflow-x:\s*clip/)
   })
+
+  it('marks the Chat-owned inline-size viewport used by wide markdown tables', () => {
+    expect(read('ChatView.tsx')).toContain('ref={scroll.listRef} className={css.scroll} data-markdown-table-layout-root="true"')
+    expect(rule(read('ChatView.module.css'), '.scroll')).toMatch(/container-type:\s*inline-size/)
+    expect(read('AssistantMarkdown.module.css')).toMatch(/calc\(\(100cqw - var\(--dsh-chat-content-width\)\) \/ 2\)/)
+  })
+
 })
