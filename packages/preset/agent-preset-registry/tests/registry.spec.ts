@@ -20,6 +20,19 @@ afterEach(async () => { for (const ctx of contexts.splice(0)) await ctx.fiber.di
 async function setup() { const ctx = await harness(); contexts.push(ctx); return ctx }
 
 describe('declarative preset revisions', () => {
+  it('snapshots an official preset composition for a derived local Agent', async () => {
+    const ctx = await setup()
+    await declare(ctx, contribution('standard'))
+    const rows = await ctx.agentPresets.pluginsFor('standard')
+    rows[0]!.config = { tool: 'derived' }
+    await declare(ctx, { id: 'derived', plugins: rows })
+    const original = await agentOn(ctx, 'original', 'standard')
+    const derived = await agentOn(ctx, 'derived', 'derived')
+    expect(ctx.tools.schemas(original).map(row => row.name)).toEqual(['standard'])
+    expect(ctx.tools.schemas(derived).map(row => row.name)).toEqual(['derived'])
+    await expect(ctx.agentPresets.pluginsFor('missing')).rejects.toThrow('Unknown agent preset')
+  })
+
   it('eagerly scopes tool and prompt registrations and shares one revision across Agents', async () => {
     const ctx = await setup()
     await declare(ctx, contribution('standard'))
