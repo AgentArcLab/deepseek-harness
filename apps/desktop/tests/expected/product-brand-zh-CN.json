@@ -1,0 +1,17 @@
+{
+  "commands": [
+    {
+      "role": "about",
+      "label": "关于 AgentKit Studio"
+    },
+    {
+      "role": "hide",
+      "label": "隐藏 AgentKit Studio"
+    },
+    {
+      "role": "quit",
+      "label": "退出 AgentKit Studio"
+    }
+  ],
+  "applicationName": "AgentKit Studio"
+}

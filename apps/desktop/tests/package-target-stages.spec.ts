@@ -2,6 +2,7 @@ import { writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 import { afterEach, expect, it, vi } from 'vitest'
+import { clientBuildProcessEnvironment, officialClientBuildEnvironment } from '../../../scripts/client-build-environment.ts'
 import { packageTarget, parseDesktopPackageInvocation } from '../scripts/package-target.ts'
 import { withMacOSNotarizationProxy } from '../scripts/macos-notarization-proxy.ts'
 import { packageMacOSArtifacts } from '../scripts/package-macos.ts'
@@ -480,4 +481,16 @@ it.each([undefined, '7'])('applies file-owned compression only to the final nota
   expect(zip?.[3].env.ELECTRON_BUILDER_COMPRESSION_LEVEL).toBe(level ?? '3')
   expect(dmg?.[3].env.ELECTRON_BUILDER_COMPRESSION_LEVEL).toBe('9')
   expect(writeFileSync).toHaveBeenCalledOnce()
+})
+
+it('preserves the product shell title through the official client build environment', async () => {
+  const { run } = supervisor()
+  await packageTarget(parseDesktopPackageInvocation(['mac-arm64', '--unsigned'], 'darwin', 'arm64'), {
+    ...environment, DSH_CLIENT_TITLE: 'AgentKit Studio',
+  }, run)
+  const build = run.run.mock.calls.find(call => call[0] === 'run build:official')![3].env
+  const official = officialClientBuildEnvironment(process.cwd(), build)
+  const child = clientBuildProcessEnvironment(build, official)
+  expect(child.DSH_CLIENT_TITLE).toBe('DeepSeek Harness')
+  expect(child.DSH_DESKTOP_PRODUCT_NAME).toBe('AgentKit Studio')
 })

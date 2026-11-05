@@ -9,6 +9,12 @@ describe('desktop locale dictionaries', () => {
     }
   })
 
+  it('uses the installed product name for shell copy without changing provider terminology', () => {
+    expect(resolveDesktopLocale('zh-CN', 'AgentKit Studio').messages.aboutMenu).toBe('关于 AgentKit Studio')
+    expect(resolveDesktopStartupLocale(null, ['en-US'], 'AgentKit Studio').messages.quitTitle).toBe('Quit AgentKit Studio?')
+    expect(resolveDesktopLocale('en-US', 'AgentKit Studio').messages.welcomeKeyDescription).toBe(en.welcomeKeyDescription)
+    expect(en.aboutProduct).toBe('DeepSeek Harness')
+  })
   it('ships baseline and Japanese keys and falls back for unsupported languages', () => {
     expect(Object.keys(zh)).toEqual(Object.keys(en))
     expect(Object.keys(ja)).toEqual(Object.keys(en))

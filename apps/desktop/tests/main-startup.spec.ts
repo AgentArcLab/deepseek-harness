@@ -188,7 +188,7 @@ const harness = await vi.hoisted(async () => {
   }
   const app = Object.assign(new EventEmitter(), {
     isPackaged: true,
-    name: 'Desktop test',
+    name: 'DeepSeek Harness',
     whenReady: () => Promise.resolve(),
     getLocale: (): string => 'en-US',
     getPreferredSystemLanguages: () => ['en-US'],
@@ -943,6 +943,25 @@ describe('desktop main startup', () => {
     expect(harness.windows[0]!.options).toMatchObject({ webPreferences: { devTools: true } })
   })
 
+  it('uses the packaged product name in macOS About and application commands', async () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin')
+    vi.spyOn(harness.app, 'getLocale').mockReturnValue('zh-CN')
+    vi.spyOn(harness.app, 'getPreferredSystemLanguages').mockReturnValue(['zh-CN'])
+    const originalName = harness.app.name
+    // Real Electron retains the manifest package name, independently of CFBundleDisplayName.
+    harness.app.name = '@deepseek-ai/dsh-desktop'
+    vi.stubEnv('DSH_DESKTOP_PRODUCT_NAME', 'AgentKit Studio')
+    try {
+      await readyForUpdate()
+      const commands = applicationMenuItems().filter(item => ['about', 'hide', 'quit'].includes(item.role ?? ''))
+        .map(item => ({ role: item.role, label: item.label }))
+      const options = harness.app.setAboutPanelOptions.mock.calls[0]![0]
+      await expect(JSON.stringify({ commands, applicationName: options.applicationName }, null, 2) + '\n')
+        .toMatchFileSnapshot('./expected/product-brand-zh-CN.json')
+      expect(harness.app.name).toBe('@deepseek-ai/dsh-desktop')
+    } finally { harness.app.name = originalName }
+  })
+
   it.each([
     ['darwin', true, 'en-US'],
     ['darwin', false, 'zh-CN'],
@@ -1512,7 +1531,7 @@ describe('desktop main startup', () => {
       .find(items => items.some(item => item.role === 'editMenu'))
     if (template === undefined) throw new Error('application menu missing')
     expect(template.map(describeItem)).toEqual(platform === 'darwin'
-      ? ['Desktop test', en.fileMenu, 'editMenu', 'windowMenu']
+      ? ['DeepSeek Harness', en.fileMenu, 'editMenu', 'windowMenu']
       : ['Application', 'editMenu'])
     const describeEdit = (items: MenuItemConstructorOptions[]): unknown[] => items.map(item => Array.isArray(item.submenu)
       ? [describeItem(item), describeEdit(item.submenu)]
@@ -1538,6 +1557,7 @@ describe('desktop main startup', () => {
     vi.spyOn(harness.app, 'getPreferredSystemLanguages').mockReturnValue([locale])
     const originalName = harness.app.name
     harness.app.name = '@deepseek-ai/dsh-desktop'
+    harness.app.isPackaged = false
     try {
       await import('../src/main.ts')
       await harness.preparing.promise
@@ -3022,7 +3042,7 @@ describe('desktop main startup', () => {
     expect(report.error).toBeInstanceOf(Error)
     expect((report.error as Error).message).toContain('fatal uncaught exception: ENOENT')
     expect(report.rendererConsole).toEqual(['dsh-app://app/assets/entry.js:12 client-modules: bundle script plugins/??a/client.js&rev=1 failed to load'])
-    expect(report.app).toMatchObject({ name: 'Desktop test', version: '1.0.0', platform: process.platform, locale: 'en' })
+    expect(report.app).toMatchObject({ name: 'DeepSeek Harness', version: '1.0.0', platform: process.platform, locale: 'en' })
     expect(report.time).toBeInstanceOf(Date)
     host.exited.resolve()
     await harness.quitCompleted.promise
