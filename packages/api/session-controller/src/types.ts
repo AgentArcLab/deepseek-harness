@@ -188,6 +188,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'session/writer-held': { readonly sessionId: SessionId }
     'session/agent-busy': { readonly reason: string }
     'session/invalid-time-zone': { readonly value: string }
+    'session/request-conflict': { readonly requestId: SessionRequestId }
     'session/workspace-attach-failed': { readonly sessionId: SessionId; readonly workspaceId: string }
     'agent-preset/conflict': {
       readonly sessionId: SessionId
@@ -320,6 +321,8 @@ export interface SessionForkValue {
 export interface SessionPromptRequest {
   /** Client-minted identity persisted on the accepted inbox input, including empty continuation. */
   readonly requestId: SessionRequestId
+  /** Caller-owned request fingerprint; retries must preserve the same value, including absence. */
+  readonly requestFingerprint?: SessionRequestFingerprint
   readonly sessionId: SessionId
   readonly mode: 'queue' | 'steer'
   /** Non-whitespace text or attachments; an empty array continues an eligible failed idle Session. */
@@ -386,6 +389,9 @@ export interface SessionOpenWorkspacePathValue {
 /** Client-minted prompt identity used to reconcile optimistic and durable messages. */
 export type SessionRequestId = Branded<'session-request-id'>
 
+/** Opaque caller-computed identity of the payload associated with one request id. */
+export type SessionRequestFingerprint = Branded<'session-request-fingerprint'>
+
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
     /**
@@ -393,9 +399,9 @@ declare module '@deepseek-ai/dsh-llm' {
      * caller that submitted the prompt. `principal` is written only for a
      * caller other than the owner, so an absent `principal` means the owner.
      */
-    'user-rpc': { kind: 'user'; rpcId: SessionRequestId; clientTimeZone?: string; principal?: Principal }
-    /** Empty retry user message with browser prompt correlation and caller metadata. */
-    'retry-rpc': { kind: 'retry'; rpcId: SessionRequestId; clientTimeZone?: string; principal?: Principal }
+    'user-rpc': { kind: 'user'; rpcId: SessionRequestId; requestFingerprint?: SessionRequestFingerprint; clientTimeZone?: string; principal?: Principal }
+    /** Empty retry user message with browser prompt correlation, caller metadata, and optional request identity. */
+    'retry-rpc': { kind: 'retry'; rpcId: SessionRequestId; requestFingerprint?: SessionRequestFingerprint; clientTimeZone?: string; principal?: Principal }
   }
 }
 

@@ -106,6 +106,10 @@ export interface SessionControllerInternals {
 
 /** Host service backing the generated `ctx.remote.session` namespace. */
 export class SessionController extends TypertRemoteService {
+  /** Version of prompt fingerprint persistence and retry conflict checks. */
+  // oxlint-disable-next-line typescript/prefer-as-const -- The generated public Typert catalog requires an explicit property type.
+  readonly promptFingerprintVersion: 1 = 1
+
   static inject = [
     'agentDefaultModel',
     'agents',
@@ -455,6 +459,7 @@ export class SessionController extends TypertRemoteService {
     const source: MessageSource = {
       kind: request.content.length === 0 ? 'retry' : 'user',
       rpcId: request.requestId,
+      ...(request.requestFingerprint === undefined ? {} : { requestFingerprint: request.requestFingerprint }),
       ...(clientTimeZone === undefined ? {} : { clientTimeZone }),
       ...(principal === undefined ? {} : { principal }),
     }

@@ -6,7 +6,7 @@ import { createUserMessage, LlmError } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { expect, it, onTestFinished } from 'vitest'
 import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
-import type { SessionPromptRequest, SessionRequestId } from '../src/types.ts'
+import type { SessionPromptRequest, SessionRequestFingerprint, SessionRequestId } from '../src/types.ts'
 import { createSessionTestRemote } from './test-remote.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
@@ -20,24 +20,26 @@ async function setup() {
   ctx.effect(() => ctx.llm.registerAdapter(['mock'], adapter))
   const remote = await createSessionTestRemote(ctx, { defaultModelSelection: () => ({ provider: 'mock', model: 'mock' }), cwd: '/workspace' })
   const agent = await ctx.agentLoop.create(brandString<SessionId>('empty-prompt'), { provider: 'mock', model: 'mock' })
-  const request = (id: string, mode: SessionPromptRequest['mode'] = 'queue'): SessionPromptRequest => ({
+  const request = (id: string, mode: SessionPromptRequest['mode'] = 'queue', requestFingerprint?: SessionRequestFingerprint): SessionPromptRequest => ({
     sessionId: agent.id, requestId: id as SessionRequestId, content: [], mode,
+    ...(requestFingerprint === undefined ? {} : { requestFingerprint }),
   })
   return { ctx, remote, agent, adapter, request }
 }
 
 it('records empty retry user messages without duplicate requests', async () => {
-  const { remote, agent, adapter, request } = await setup()
+  const { ctx, remote, agent, adapter, request } = await setup()
+  expect(ctx.sessionController.promptFingerprintVersion).toBe(1)
   agent.followup(createUserMessage({ content: [{ type: 'text', text: 'original task' }], source: { kind: 'user' } }))
   await agent.whenIdle()
-  const first = request('continue-1')
+  const first = request('continue-1', 'queue', 'continue-fingerprint-1' as SessionRequestFingerprint)
   expect((await remote.prompt(first)).ok).toBe(true)
   await agent.whenIdle()
   expect(adapter.requests).toHaveLength(2)
   expect((await remote.prompt(first)).ok).toBe(true)
   await agent.whenIdle()
   expect(adapter.requests).toHaveLength(2)
-  expect((await remote.prompt(request('continue-2'))).ok).toBe(true)
+  expect((await remote.prompt(request('continue-2', 'queue', 'continue-fingerprint-2' as SessionRequestFingerprint))).ok).toBe(true)
   await agent.whenIdle()
   expect(adapter.requests).toHaveLength(3)
   const events = agent.session.snapshotEvents()
@@ -46,8 +48,8 @@ it('records empty retry user messages without duplicate requests', async () => {
   const retries = events.flatMap(event => event.type === 'user/message' && event.data.source.kind === 'retry' ? [event.data] : [])
   expect(retries).toHaveLength(2)
   expect(retries).toMatchObject([
-    { content: [], source: { kind: 'retry', rpcId: 'continue-1' } },
-    { content: [], source: { kind: 'retry', rpcId: 'continue-2' } },
+    { content: [], source: { kind: 'retry', rpcId: 'continue-1', requestFingerprint: 'continue-fingerprint-1' } },
+    { content: [], source: { kind: 'retry', rpcId: 'continue-2', requestFingerprint: 'continue-fingerprint-2' } },
   ])
   const controls = events.flatMap(event => event.type === 'agent/inbox/spliced' ? event.data.inserted : [])
     .filter(message => message.source.kind === 'retry')
@@ -110,15 +112,19 @@ it('deduplicates empty continuation after claim and before user-message admissio
     }
     return next()
   })
-  const continuation = request('continue-once')
+  const continuation = request('continue-once', 'queue', 'continue-fingerprint' as SessionRequestFingerprint)
   expect((await remote.prompt(continuation)).ok).toBe(true)
   await claimed.promise
   expect(agent.inbox.nextTurn).toEqual([])
   expect(agent.session.snapshotEvents().some(event => event.type === 'user/message' && event.data.source.kind === 'retry')).toBe(false)
   expect((await remote.prompt(continuation)).ok).toBe(true)
+  const changed = { ...continuation, requestFingerprint: 'changed-fingerprint' as SessionRequestFingerprint }
+  expect(await remote.prompt(changed)).toMatchObject({ ok: false, error: { code: 'session/request-conflict' } })
   release.resolve(undefined)
   await agent.whenIdle()
   expect(adapter.requests).toHaveLength(2)
   expect(agent.session.snapshotEvents().flatMap(event => event.type === 'agent/inbox/spliced' ? event.data.inserted : [])
-    .filter(message => message.source.kind === 'retry')).toHaveLength(1)
+    .filter(message => message.source.kind === 'retry')).toMatchObject([
+    { source: { kind: 'retry', rpcId: 'continue-once', requestFingerprint: 'continue-fingerprint' } },
+  ])
 })

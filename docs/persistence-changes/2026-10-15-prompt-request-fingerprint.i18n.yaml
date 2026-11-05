@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for 2026-10-15-prompt-request-fingerprint.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/persistence-changes/2026-10-15-prompt-request-fingerprint.md
+/:
+  en: 3d5a424ae7d7e46b
+  zh: c22a8e4a62d8cc1a
+/2026-10-15-prompt-request-fingerprint:
+  en: 8d87e114f5b0548f
+  zh: 231fb78c99e5e9c2
+/2026-10-15-prompt-request-fingerprint/summary:
+  en: 632a5c562d27c3b7
+  zh: bf381162452c7dd0
+/2026-10-15-prompt-request-fingerprint/table-of-contents:
+  en: 6cf314a069ceb451
+  zh: 9adff678e9ecab3b
+/2026-10-15-prompt-request-fingerprint/declaration:
+  en: 6907136f28e48c90
+  zh: 02f8298485f3d8e7
+/2026-10-15-prompt-request-fingerprint/compatibility:
+  en: d3e5b395d6256e95
+  zh: 20cc11627175478d
+/2026-10-15-prompt-request-fingerprint/verification:
+  en: 273d36a4dd7cc426
+  zh: c210bdea3c0785c1
+/2026-10-15-prompt-request-fingerprint/dev-note:
+  en: b75c8458928b72b9
+  zh: 003ba4e17b4b5269

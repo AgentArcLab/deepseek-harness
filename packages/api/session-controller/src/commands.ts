@@ -46,13 +46,14 @@ import type {
   SessionForkValue,
   SessionPromptRequest,
   SessionPromptValue,
+  SessionRequestFingerprint,
+  SessionRequestId,
   SessionRenameRequest,
   SessionRenameValue,
   SessionSelectModelRequest,
   SessionSelectModelValue,
   SessionUpdateQueueRequest,
   SessionUpdateQueueValue,
-  SessionRequestId,
 } from './types.ts'
 
 type PromptContentCandidate =
@@ -90,7 +91,7 @@ export class SessionCommandController {
   private readonly promptReceipts = new WeakMap<Session, {
     offset: SessionLogOffset
     messages: Set<MessageId>
-    requests: Set<SessionRequestId>
+    requests: Map<SessionRequestId, SessionRequestFingerprint | undefined>
   }>()
 
   private continuation!: ProjectionHandle<ContinuationState>
@@ -342,7 +343,7 @@ export class SessionCommandController {
    */
   async prompt(request: SessionPromptRequest, source: MessageSource): Promise<SessionPromptValue> {
     const agent = await this.resolveAgent(request.sessionId)
-    if (this.hasPromptRequest(agent.session, request.requestId)) return { accepted: true }
+    if (this.hasPromptRequest(agent.session, request)) return { accepted: true }
     if (request.content.length === 0) {
       try {
         return await agent.runMaintenance(() => {
@@ -368,7 +369,7 @@ export class SessionCommandController {
     const hasImage = admission.content.some(part => part.type === 'image')
     const admit = async (): Promise<SessionPromptValue> => {
       try {
-        if (this.hasPromptRequest(agent.session, request.requestId)) return { accepted: true }
+        if (this.hasPromptRequest(agent.session, request)) return { accepted: true }
         if (hasImage) {
           const current = agent.model.current()
           if (current !== undefined) {
@@ -383,7 +384,7 @@ export class SessionCommandController {
           }
         }
         const content = await this.ctx.attachments.admitPromptContent(admission.content)
-        if (this.hasPromptRequest(agent.session, request.requestId)) return { accepted: true }
+        if (this.hasPromptRequest(agent.session, request)) return { accepted: true }
         const message: UserMessage = createUserMessage({ content, source })
         if (this.ctx.agents.get(agent.id) !== agent) {
           throw new RemoteError(
@@ -392,12 +393,13 @@ export class SessionCommandController {
             { sessionId: agent.id },
           )
         }
+        if (this.hasPromptRequest(agent.session, request)) return { accepted: true }
         using binding = this.ctx.fileUploads.bindPrompt(agent, admission.receiptIds, request.requestId)
         if (request.mode === 'steer') agent.steer(message)
         else agent.followup(message)
         binding.commit()
       } catch (error) {
-        if (this.hasPromptRequest(agent.session, request.requestId)) return { accepted: true }
+        if (this.hasPromptRequest(agent.session, request)) return { accepted: true }
         if (remoteErrorOf(error) !== undefined) throw error
         if (error instanceof AttachmentError) {
           throw new RemoteError('session/attachment-invalid', error.message, { reason: error.code })
@@ -411,10 +413,10 @@ export class SessionCommandController {
   }
 
   /** Recover first input acceptance, including claimed or removed messages, from unseen log entries. */
-  private hasPromptRequest(session: Session, requestId: SessionRequestId): boolean {
+  private hasPromptRequest(session: Session, request: SessionPromptRequest): boolean {
     let receipts = this.promptReceipts.get(session)
     if (receipts === undefined) {
-      receipts = { offset: SessionLogOffset(0), messages: new Set(), requests: new Set() }
+      receipts = { offset: SessionLogOffset(0), messages: new Set(), requests: new Map() }
       this.promptReceipts.set(session, receipts)
     }
     if (receipts.offset !== session.seq) {
@@ -428,12 +430,21 @@ export class SessionCommandController {
           // A copied input is not a new request in the child, even if later reinserted there.
           if (event.seq < session.inheritedEventCount) continue
           const source = message.source
-          if ((source.kind === 'user' || source.kind === 'retry') && 'rpcId' in source) receipts.requests.add(source.rpcId)
+          if ((source.kind === 'user' || source.kind === 'retry') && 'rpcId' in source
+            && !receipts.requests.has(source.rpcId)) {
+            receipts.requests.set(source.rpcId, source.requestFingerprint)
+          }
         }
       }
       receipts.offset = session.seq
     }
-    return receipts.requests.has(requestId)
+    if (!receipts.requests.has(request.requestId)) return false
+    if (receipts.requests.get(request.requestId) !== request.requestFingerprint) {
+      throw new RemoteError('session/request-conflict', 'request fingerprint differs from the accepted prompt', {
+        requestId: request.requestId,
+      })
+    }
+    return true
   }
 
   private async requireModel(selection: Pick<AgentModelSelection, 'provider' | 'model'>): Promise<void> {
