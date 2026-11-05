@@ -58,7 +58,8 @@ async function main(): Promise<void> {
   try {
     await withWindowsSigningStage({ stage: process.argv.includes('--dsh') ? 'dsh-runtime' : 'primary-runtime', record }, async () => {
       const paths = resolveDesktopTargetBuildPaths()
-      const sign = createWindowsTokenSigner({ certificateFile, signTool: process.env.DSH_DESKTOP_WINDOWS_SIGNTOOL,
+      const sign = createWindowsTokenSigner({
+        mode: process.env.DSH_DESKTOP_WINDOWS_SIGNING_MODE, certificateFile, signTool: process.env.DSH_DESKTOP_WINDOWS_SIGNTOOL,
         keyContainer: process.env.DSH_DESKTOP_WINDOWS_KEY_CONTAINER, tokenPin: process.env.DSH_DESKTOP_WINDOWS_TOKEN_PIN })
       const identity = await signatureCacheIdentity([
         await realpath(certificateFile), await realpath(process.env.DSH_DESKTOP_WINDOWS_SIGNTOOL!),

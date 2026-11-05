@@ -140,3 +140,15 @@ it.each(['win32', 'darwin'] as const)('loads the configured origin and preset ch
       .toMatchObject({ DSH_DESKTOP_UPDATE_CHANNEL: 'stable' })
   })
 })
+
+it('loads certificate-store signing mode from the public Windows preset', async () => {
+  await withPreset(async (root) => {
+    await writeFile(join(root, 'presets/production.env'), [
+      'DSH_DESKTOP_AUTO_UPDATE_ENV=production', 'DSH_DESKTOP_WINDOWS_SIGNING_MODE=certificate-store', '',
+    ].join('\n'))
+    const environment = loadDesktopPackageEnvironment('win32', {
+      DSH_PACKAGING_CONFIG_DIR: root, DSH_PACKAGING_PRESET: 'production',
+    }, root, { unsigned: true })
+    expect(environment.DSH_DESKTOP_WINDOWS_SIGNING_MODE).toBe('certificate-store')
+  })
+})

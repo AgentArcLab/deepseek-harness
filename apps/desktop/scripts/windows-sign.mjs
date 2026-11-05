@@ -144,7 +144,7 @@ export function createRedactedWindowsSigningError(error, path, secrets) {
  * Build the minimal CMD environment for one Electron artifact.
  *
  * @param {NodeJS.ProcessEnv} environment Parent environment.
- * @param {{ certificateFile: string, signTool: string, path: string, isNest: boolean, tokenPin: string, keyContainer: string }} input Validated signing identity and task.
+ * @param {{ certificateFile: string, signTool: string, path: string, isNest: boolean, mode?: string, thumbprint?: string, tokenPin?: string, keyContainer?: string }} input Validated signing identity and task.
  * @returns {NodeJS.ProcessEnv} Scrubbed environment plus fields consumed and cleared by the signing CMD.
  */
 export function buildWindowsSigningEnvironment(environment, input) {
@@ -152,8 +152,13 @@ export function buildWindowsSigningEnvironment(environment, input) {
     ...scrubWindowsSigningEnvironment(environment),
     DSH_DESKTOP_WINDOWS_SIGNTOOL: input.signTool,
     DSH_DESKTOP_WINDOWS_CER_FILE: input.certificateFile,
-    DSH_DESKTOP_WINDOWS_TOKEN_PIN: input.tokenPin,
-    DSH_DESKTOP_WINDOWS_KEY_CONTAINER: input.keyContainer,
+    ...(input.mode === 'certificate-store' ? {
+      DSH_DESKTOP_WINDOWS_SIGNING_MODE: 'certificate-store',
+      DSH_DESKTOP_WINDOWS_SIGN_THUMBPRINT: input.thumbprint,
+    } : {
+      DSH_DESKTOP_WINDOWS_TOKEN_PIN: input.tokenPin,
+      DSH_DESKTOP_WINDOWS_KEY_CONTAINER: input.keyContainer,
+    }),
     DSH_DESKTOP_WINDOWS_SIGN_TARGET: input.path,
     DSH_DESKTOP_WINDOWS_SIGN_APPEND: input.isNest ? '1' : '',
   }
@@ -162,13 +167,15 @@ export function buildWindowsSigningEnvironment(environment, input) {
 /**
  * Serialize SafeNet signing and stop all queued tasks after the first failure.
  *
- * @param {{ certificateFile?: string, signTool?: string, tokenPin?: string, keyContainer?: string, commandInterpreter?: string, runDirectory?: string, stateDirectory?: string, preserveSignature?: (path: string) => Promise<boolean> }} options Release identity, supervised run, verified-copy preservation, and test-only isolated interlock directory.
+ * @param {{ certificateFile?: string, signTool?: string, mode?: string, tokenPin?: string, keyContainer?: string, commandInterpreter?: string, runDirectory?: string, stateDirectory?: string, preserveSignature?: (path: string) => Promise<boolean> }} options Release identity, supervised run, verified-copy preservation, and test-only isolated interlock directory.
  * @returns {(configuration: { path: string, hash: string, isNest: boolean }) => Promise<void>} The signing hook.
  */
 export function createWindowsTokenSigner(options) {
   const { path: certificateFile, certificate } = resolveCertificateFile(options.certificateFile)
   const signTool = resolveSignTool(options.signTool)
-  const { keyContainer, tokenPin } = resolveTokenIdentity(options)
+  const mode = options.mode ?? 'token'
+  if (mode !== 'token' && mode !== 'certificate-store') throw new Error('Windows signing mode must be token or certificate-store')
+  const { keyContainer, tokenPin } = mode === 'token' ? resolveTokenIdentity(options) : {}
   const commandInterpreter = options.commandInterpreter
     ?? process.env.ComSpec
     ?? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe')
@@ -180,7 +187,7 @@ export function createWindowsTokenSigner(options) {
       }
       if (configuration.isNest) throw new Error('Windows release signing does not support appended signatures')
       if (await options.preserveSignature?.(configuration.path)) return
-      const secrets = [tokenPin]
+      const secrets = tokenPin === undefined ? [] : [tokenPin]
       const runDirectory = options.runDirectory ?? process.env.DSH_DESKTOP_PACKAGING_RUN_DIR
       if (!runDirectory) throw new Error('Windows hardware signing requires a supervised packaging run')
       const { inspectWindowsRuntimeSignature: inspect } = await import('./windows-runtime-signature.mjs')
@@ -211,6 +218,8 @@ export function createWindowsTokenSigner(options) {
                   signTool,
                   path,
                   isNest: false,
+                  mode,
+                  thumbprint,
                   tokenPin,
                   keyContainer,
                 }),
