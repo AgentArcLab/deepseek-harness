@@ -39,6 +39,9 @@ import {
   writeMacOSAppUpdateConfig,
 } from './macos-app-update-config.mjs'
 
+// Package CI reporting tokens are not part of an installed runtime.
+export const DESKTOP_CI_METADATA_EXCLUSION = '!**/.coveralls.{yml,yaml}'
+
 /**
  * Create electron-builder configuration from one release environment.
  * @param {NodeJS.ProcessEnv} env - Packaging environment.
@@ -170,9 +173,10 @@ export function createElectronBuilderConfig(
       'package.json',
       '!node_modules/**/*.{js,cjs,mjs,ts,cts,mts,css}.map',
       '!node_modules/**/*.tsbuildinfo',
-      { from: buildPaths.dsh, to: 'dsh', filter: ['**/*'] },
+      { from: buildPaths.dsh, to: 'dsh', filter: ['**/*', DESKTOP_CI_METADATA_EXCLUSION] },
       // electron-builder excludes a source directory's root node_modules.
-      { from: join(buildPaths.dsh, 'node_modules'), to: 'dsh/node_modules', filter: ['**/*'] },
+      { from: join(buildPaths.dsh, 'node_modules'), to: 'dsh/node_modules', filter: ['**/*', DESKTOP_CI_METADATA_EXCLUSION] },
+      DESKTOP_CI_METADATA_EXCLUSION,
     ],
     asarUnpack: unpack,
     extraResources: [
