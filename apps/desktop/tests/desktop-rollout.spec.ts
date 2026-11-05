@@ -20,6 +20,8 @@ import { readRetainedDesktopManifest, type DesktopRetainedManifest } from '@deep
 import { resolveRetainedDesktopPublication } from '@deepseek-ai/dsh-desktop-publisher/resolve-retained-desktop-publish-ci.ts'
 import type { DesktopPublishEvent, DesktopRemoteObject, DesktopPublishTransport } from '@deepseek-ai/dsh-desktop-publisher/desktop-publish.ts'
 
+const PRODUCTION_ORIGIN = 'https://studio-updates.example.com'
+
 const digest = (contents: string) => ({
   size: Buffer.byteLength(contents), sha512: createHash('sha512').update(contents).digest('base64'),
 })
@@ -47,7 +49,9 @@ async function fixture(target: 'mac-arm64' | 'mac-x64' | 'win-x64' = 'mac-arm64'
     ] }
     await writeFile(join(directory, filename), contents)
     await writeFile(join(directory, 'manifest.json'), JSON.stringify(manifest))
-    const environment = { DSH_DESKTOP_AUTO_UPDATE_ENV: preset, DOWNLOAD_PROD_COS_BUCKET: 'bucket-123',
+    const environment = {
+      DSH_DESKTOP_AUTO_UPDATE_ENV: preset, DSH_DESKTOP_UPDATE_ORIGIN: PRODUCTION_ORIGIN,
+      DOWNLOAD_PROD_COS_BUCKET: 'bucket-123',
       DOWNLOAD_TEST_ORIGIN: 'https://test.example.com', DOWNLOAD_TEST_COS_BUCKET: 'test-123', DOWNLOAD_TEST_RELEASE_ID: 'a'.repeat(32) }
     const plan = await prepareDesktopRollout(directory, manifest, environment, channel)
     return { root, directory, manifest, plan, filename, environment }
@@ -144,7 +148,7 @@ it('requires initial publication evidence and prepares approval without installe
     const config = join(f.root, 'config')
     await mkdir(join(config, 'publishing'), { recursive: true })
     await writeFile(join(config, 'publishing/production.json'), JSON.stringify({
-      bucket: 'bucket-123', origin: 'https://download.deepseek.com', credentialsFile: join(f.root, 'absent-secret'),
+      bucket: 'bucket-123', origin: 'https://studio-updates.example.com', credentialsFile: join(f.root, 'absent-secret'),
       githubApp: { clientId: 'app', privateKeyFile: join(f.root, 'absent-key') },
     }))
     const route = { ...f.manifest.source, runnerLabel: 'dsh-runner' }
@@ -239,7 +243,7 @@ it.each(['apply', 'changed-approval', 'replaced-feed', 'website'] as const)('che
     await mkdir(join(config, 'publishing'), { recursive: true })
     await writeFile(credentialsFile, JSON.stringify({ secretId: 'fixture', secretKey: 'fixture' }))
     await writeFile(join(config, 'publishing/production.json'), JSON.stringify({
-      edgeOneZoneId: 'zone-fixture', bucket: 'bucket-123', origin: 'https://download.deepseek.com', credentialsFile,
+      edgeOneZoneId: 'zone-fixture', bucket: 'bucket-123', origin: 'https://studio-updates.example.com', credentialsFile,
       githubApp: { clientId: 'app', privateKeyFile: join(f.root, 'absent-key') },
     }))
     if (scenario !== 'website') {
@@ -264,6 +268,7 @@ it.each(['apply', 'changed-approval', 'replaced-feed', 'website'] as const)('che
       const summary = await readFile(env.GITHUB_STEP_SUMMARY, 'utf8')
       expect(summary).toContain('仅官网发布跳过渠道首次发布记录校验')
       expect(summary).toContain('固定下载地址无防降级保护，发布较早版本会替换较新安装包')
+      expect(summary).toContain(PRODUCTION_ORIGIN)
     }
     const mock = transport(dump({ ...(load(nightlyPlan.expected) as object), stagingPercentage: 10 }))
     if (scenario === 'replaced-feed') mock.replace(null)
@@ -403,7 +408,7 @@ it.each(['missing-yaml', 'wrong-approval', 'not-uploaded', 'wrong-zone', 'not-se
       await mkdir(join(config, 'publishing'), { recursive: true })
       await writeFile(credentialsFile, JSON.stringify({ secretId: 'fixture-id', secretKey: 'fixture-key' }))
       await writeFile(join(config, 'publishing/production.json'), JSON.stringify({
-        edgeOneZoneId: 'zone-fixture', bucket: 'bucket-123', origin: 'https://download.deepseek.com', credentialsFile,
+        edgeOneZoneId: 'zone-fixture', bucket: 'bucket-123', origin: 'https://studio-updates.example.com', credentialsFile,
         githubApp: { clientId: 'app', privateKeyFile: join(f.root, 'absent-key') },
       }))
       if (scenario === 'wrong-zone') {
@@ -415,7 +420,8 @@ it.each(['missing-yaml', 'wrong-approval', 'not-uploaded', 'wrong-zone', 'not-se
       const directory = join(f.root, 'upload-records', 'website-99-mac-arm64')
       await mkdir(directory, { recursive: true })
       const approval = websitePublisher.websiteApproval(await readRetainedDesktopManifest(join(f.root, 'releases'), '42', '1'), 'bucket-123')
-      const publicUrl = desktopWebsiteInstallerUrl('mac-arm64')
+      const publicUrl = desktopWebsiteInstallerUrl('mac-arm64', PRODUCTION_ORIGIN)
+      expect(publicUrl).toBe(`${PRODUCTION_ORIGIN}/desktop/dsh-latest-macos-arm64.dmg`)
       await writeFile(join(directory, 'state.json'), JSON.stringify({ approval,
         upload: scenario === 'not-uploaded' ? 'pending' : 'uploaded', purgeAttempt: '1',
         purge: { zoneId: 'zone-fixture', publicUrl, submittedAt: '2026-11-04T00:00:00.000Z',

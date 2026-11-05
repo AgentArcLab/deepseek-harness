@@ -123,3 +123,20 @@ it.each(['win32', 'darwin'] as const)('applies an explicit test channel override
       .toThrow(/requires the test preset/u)
   })
 })
+
+it.each(['win32', 'darwin'] as const)('loads the configured origin and preset channel on %s while forwarding an ambient channel override', async (platform) => {
+  await withPreset(async (root) => {
+    await writeFile(join(root, 'presets/production.env'), [
+      'DSH_DESKTOP_AUTO_UPDATE_ENV=production',
+      'DSH_DESKTOP_UPDATE_ORIGIN=https://studio-updates.example.com',
+      'DSH_DESKTOP_UPDATE_CHANNEL=nightly',
+      '',
+    ].join('\n'))
+    const env = { DSH_PACKAGING_CONFIG_DIR: root, DSH_PACKAGING_PRESET: 'production' }
+    expect(loadDesktopPackageEnvironment(platform, env, root, { unsigned: true })).toMatchObject({
+      DSH_DESKTOP_UPDATE_ORIGIN: 'https://studio-updates.example.com', DSH_DESKTOP_UPDATE_CHANNEL: 'nightly',
+    })
+    expect(loadDesktopPackageEnvironment(platform, { ...env, DSH_DESKTOP_UPDATE_CHANNEL: 'stable' }, root, { unsigned: true }))
+      .toMatchObject({ DSH_DESKTOP_UPDATE_CHANNEL: 'stable' })
+  })
+})
