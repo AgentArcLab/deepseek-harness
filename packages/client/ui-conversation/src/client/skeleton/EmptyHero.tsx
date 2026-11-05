@@ -149,6 +149,8 @@ function HeroFish({ hovering }: { hovering: boolean }) {
  */
 export function HeroShell({ t, renderSlot, headline, children }: HeroShellProps) {
   const [hovering, setHovering] = useState(false)
+  const productMark = process.env.DSH_CLIENT_BRAND_MARK_URL
+  const preview = t('hero.preview')
   return (
     <div className={css.root}>
       <div className={css.stack}>
@@ -165,13 +167,15 @@ export function HeroShell({ t, renderSlot, headline, children }: HeroShellProps)
             onPointerLeave={() => { setHovering(false) }}
           >
             {renderSlot('conversation.hero.brand.mark', { size: 34 }, {
-              fallback: <HeroFish hovering={hovering} />,
+              fallback: productMark
+                ? <img className={css.fish} width={34} src={productMark} alt="" aria-hidden="true" />
+                : <HeroFish hovering={hovering} />,
             })}
           </span>
           <span className={css.titleGroup}>
             {/* Own element: keeps the headline text addressable apart from the badge. */}
             <span>{headline ?? t('hero.headline')}</span>
-            {headline === undefined && <span className={css.previewBadge}>{t('hero.preview')}</span>}
+            {headline === undefined && preview && <span className={css.previewBadge}>{preview}</span>}
           </span>
         </div>
         <div className={css.body}>

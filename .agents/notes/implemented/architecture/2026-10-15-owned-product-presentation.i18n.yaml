@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-10-15-owned-product-presentation.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-10-15-owned-product-presentation.md
+/agent-note-owned-product-presentation:
+  en: 9759ca2d01e0a86d
+  zh: d5c9e36834e409ee
+/agent-note-owned-product-presentation/problem:
+  en: 1248101377ce03b0
+  zh: 8ee69d32f5631295
+/agent-note-owned-product-presentation/decision:
+  en: ffba25867b54b4ee
+  zh: 71c622f865a91309
+/agent-note-owned-product-presentation/alternatives-considered:
+  en: a1d058e2fa1b754c
+  zh: f85b14c915f802d3
+/agent-note-owned-product-presentation/consequences:
+  en: e08571f282f67c30
+  zh: d86eb0e3931a983a

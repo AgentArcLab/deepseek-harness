@@ -39,6 +39,12 @@ Native shells may provide `__DSH_LOCALE__` with an asynchronous `read()` and an 
 
 Call `ctx.locale.register(ns, { zh, en, ja })` with a namespace merged into `LocaleNamespaceMap`; the compiler checks every key against the namespace's typed key union and requires both baseline locales (`zh` and `en`). Additional locale ids are optional, and their dictionaries are checked against the same namespace keys. Consumers translate through `ctx.locale.bind(ns)` or the framework-injected `t` seat. A dictionary registered after the UI is already mounted is picked up without a remount. Preserve named placeholders, slash commands, and API field names verbatim in translations; `pnpm run check:i18n` checks first-party dictionaries and rejects zero-width spaces (U+200B) and byte-order marks (U+FEFF) in locale resources.
 
+### Product copy contributions
+
+Product plugins may contribute partial copy with `ctx.locale.override(ns, { en: { key: 'Copy' }, zh: { key: '文案' } })`. Own the returned disposer through `ctx.effect`. Later contributions take precedence for the same locale/key; disposing an owner reveals earlier contributions and then the native dictionary. Empty strings are valid, dictionary ownership and locale preference do not change, and mounted translation seats refresh on both contribution and removal.
+
+An explicit product build may supply public `DSH_CLIENT_LOCALE_OVERRIDES` JSON with namespace → locale → string templates. Without it, the official dictionaries are unchanged. The official build record includes this public input. `DSH_CLIENT_BRAND_MARK_URL` separately supplies the conversation hero's initial image fallback; without it, the native animated mark remains available. Runtime slot contributors still take precedence.
+
 ### Resolving package text
 
 Use `ctx.locale.resolveText(text)` for [`LocalizedText`](../../util/package-manifest/README.md), such as installed plugin titles and descriptions. Literal strings are returned unchanged. Translation maps use lowercase language ids, require an `en` fallback, and follow the active language's declared fallback chain. They do not consult or register namespace dictionaries.
