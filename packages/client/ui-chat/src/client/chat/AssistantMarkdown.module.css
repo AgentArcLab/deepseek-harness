@@ -31,6 +31,10 @@
 /* Replies override MarkdownText's hover reveal and its resting padding so
    native scrolling stays available without changing table height on hover. */
 .body > :where(:not(.reasoning)) :global(.md-table-wide) {
+  /* Give wide tables the free space to the right of the centered message column. */
+  --dsh-table-spare: max(0px, calc((100cqw - var(--dsh-chat-content-width)) / 2));
+  width: calc(100% + var(--dsh-table-spare));
+  max-width: none;
   overflow-x: auto;
   padding-bottom: 0;
 }
@@ -38,6 +42,8 @@
 /* Auto sizing preserves the natural width of short tables and wraps long
    cells before their minimum widths require horizontal scrolling. */
 .body > :where(:not(.reasoning)) :global(.md-table-wide) > table {
+  position: relative;
+  z-index: 1;
   width: auto;
   max-width: none;
 }
