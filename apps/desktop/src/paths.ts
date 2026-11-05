@@ -14,9 +14,12 @@ export interface DesktopPaths {
  * @param dshHome - Harness home shared with npm-installed dsh.
  * @returns immutable desktop path set.
  */
-export function resolveDesktopPaths(dshHome: string = resolveDshHome()): DesktopPaths {
+export function resolveDesktopPaths(dshHome: string = resolveDshHome(), platform = process.platform,
+  productName = process.env.DSH_DESKTOP_PRODUCT_NAME?.trim()): DesktopPaths {
+  // Only the plugin profile is product-owned. Sessions and credentials retain the shared DSH home.
+  const profileName = platform === 'win32' && productName === 'AgentKit Studio' ? 'desktop-agentkit-studio' : 'desktop'
   return {
-    profile: join(dshHome, 'profiles', 'desktop'),
-    lock: join(dshHome, 'profiles', 'desktop', 'lock'),
+    profile: join(dshHome, 'profiles', profileName),
+    lock: join(dshHome, 'profiles', profileName, 'lock'),
   }
 }

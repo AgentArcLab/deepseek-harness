@@ -1,6 +1,6 @@
 ﻿<# Compile the x86 DWM helper and raster assets embedded in the NSIS installer. #>
 [CmdletBinding()]
-param([string]$OutputDirectory, [switch]$TestProgress, [switch]$CompileProgressOnly)
+param([string]$OutputDirectory, [switch]$TestProgress, [switch]$CompileProgressOnly, [string]$ProductName = 'DeepSeek Harness', [string]$ProductIcon)
 $ErrorActionPreference = 'Stop'
 $installerRoot = Join-Path $PSScriptRoot '../installer'
 if (-not $OutputDirectory) { $OutputDirectory = Join-Path $PSScriptRoot '../.desktop-build/targets/win-x64/installer-ui' }
@@ -77,7 +77,29 @@ foreach ($asset in @('brand', 'brand-2x', 'brand-dark', 'brand-dark-2x', 'uninst
             try {
                 $background = if ($asset -like '*dark*') { [Drawing.Color]::FromArgb(21, 21, 23) } else { [Drawing.Color]::White }
                 $graphics.Clear($background)
-                $graphics.DrawImage($image, 0, 0, $image.Width, $image.Height)
+                if ($ProductName -eq 'AgentKit Studio') {
+                    if (-not $ProductIcon -or -not (Test-Path -LiteralPath $ProductIcon)) { throw 'Studio installer requires the product icon' }
+                    $icon = [Drawing.Image]::FromFile($ProductIcon)
+                    try {
+                        $graphics.SmoothingMode = [Drawing.Drawing2D.SmoothingMode]::AntiAlias
+                        $graphics.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+                        if ($asset -eq 'uninstaller-sidebar') {
+                            $size = [Math]::Min(96, $image.Width - 32)
+                            $graphics.DrawImage($icon, [int](($image.Width - $size) / 2), 48, $size, $size)
+                        } else {
+                            $scale = $image.Width / 600.0
+                            $graphics.DrawImage($icon, [int](244 * $scale), [int](4 * $scale), [int](112 * $scale), [int](112 * $scale))
+                            $font = [Drawing.Font]::new('Segoe UI', [single](30 * $scale), [Drawing.FontStyle]::Bold, [Drawing.GraphicsUnit]::Pixel)
+                            $brush = [Drawing.SolidBrush]::new($(if ($asset -like '*dark*') { [Drawing.Color]::White } else { [Drawing.Color]::FromArgb(11, 18, 32) }))
+                            $format = [Drawing.StringFormat]::new()
+                            try {
+                                $format.Alignment = [Drawing.StringAlignment]::Center
+                                $format.LineAlignment = [Drawing.StringAlignment]::Center
+                                $graphics.DrawString($ProductName, $font, $brush, [Drawing.RectangleF]::new(0, [single](130 * $scale), $image.Width, [single](55 * $scale)), $format)
+                            } finally { $format.Dispose(); $brush.Dispose(); $font.Dispose() }
+                        }
+                    } finally { $icon.Dispose() }
+                } else { $graphics.DrawImage($image, 0, 0, $image.Width, $image.Height) }
             } finally { $graphics.Dispose() }
             $bitmap.Save((Join-Path $output "$asset.bmp"), [Drawing.Imaging.ImageFormat]::Bmp)
         } finally { $bitmap.Dispose() }
