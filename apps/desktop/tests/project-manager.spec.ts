@@ -90,6 +90,40 @@ describe('desktop external plugin profile', () => {
     expect(existsSync(join(root, 'home', 'bundled-plugins'))).toBe(false)
   })
 
+  it('preserves explicit deactivation when a product leaves the sealed runtime', async () => {
+    const { manager } = setup()
+    const product = '@kingsoftcloud/agentkit-studio'
+    writeFileSync(join(manager.runtime.dsh, 'package.json'), JSON.stringify({ dsh: { profile: { bundles: [product] } } }))
+    await manager.applyRelease()
+    const installed = join(manager.paths.profile, 'node_modules', product)
+    mkdirSync(installed, { recursive: true })
+    writeFileSync(join(installed, 'package.json'), JSON.stringify({ name: product, version: '1.0.0' }))
+    const profileManifest = join(manager.paths.profile, 'package.json')
+    const manifest = JSON.parse(readFileSync(profileManifest, 'utf8')) as { dependencies: Record<string, string> }
+    manifest.dependencies[product] = '1.0.0'
+    writeFileSync(profileManifest, JSON.stringify(manifest))
+    const current = readProfileManifest('dsh', manager.paths.profile)
+    writeProfileManifest(manager.paths.profile, {
+      ...current,
+      dsh: {
+        ...current.dsh,
+        profile: {
+          ...current.dsh?.profile,
+          bundles: (current.dsh?.profile?.bundles ?? []).filter(name => name !== product),
+        },
+      },
+    })
+    writeFileSync(join(manager.paths.profile, 'pnpm-lock.yaml'), 'user lockfile')
+
+    writeFileSync(join(manager.runtime.dsh, 'package.json'), '{}')
+    await manager.applyRelease()
+
+    expect(readProfileManifest('dsh', manager.paths.profile).dsh?.profile?.bundles).not.toContain(product)
+    expect(readProfileManifest('dsh', manager.paths.profile).dependencies?.[product]).toBe('1.0.0')
+    expect(JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8'))).toMatchObject({ version: '1.0.0' })
+    expect(readFileSync(join(manager.paths.profile, 'pnpm-lock.yaml'), 'utf8')).toBe('user lockfile')
+  })
+
   it('does not re-enable a product bundle disabled by the user or recovery', async () => {
     const { manager } = setup()
     writeFileSync(join(manager.runtime.dsh, 'package.json'), JSON.stringify({ dsh: { profile: { bundles: ['@kingsoftcloud/agentkit-studio'] } } }))
