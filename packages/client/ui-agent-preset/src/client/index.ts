@@ -172,6 +172,7 @@ export function apply(ctx: ClientContext): void {
     const disposers = [
       toolsSettings.subscribe(reconcile),
       presetSettings.subscribe(reconcile),
+      ctx.remote.$on('agent-preset/catalog-changed', refresh),
       ctx.remote.$on('settings/document-updated', (ns) => {
         if (ns !== AGENT_PRESET_SETTINGS_NS) return
         refresh()

@@ -277,6 +277,18 @@ it('keeps its own instance off the generated Settings pages', () => omitsGenerat
   return ctx.plugin(AgentPresets, { default: 'standard' })
 }))
 
+it('invalidates roster consumers after registration and removal', async () => {
+  const ctx = await setup()
+  let changes = 0
+  ctx.on('agent-preset/catalog-changed', () => { changes++ })
+  const dispose = await ctx.agentPresets.register(contribution('standard'))
+  expect(changes).toBe(1)
+  await dispose()
+  expect(changes).toBe(2)
+  await dispose()
+  expect(changes).toBe(2)
+})
+
 it('refuses an unscoped binding and a second child join without leaking references', async () => {
   const ctx = await setup()
   const definition = await declare(ctx, contribution('standard'))

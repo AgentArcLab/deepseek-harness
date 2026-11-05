@@ -1128,7 +1128,7 @@ describe('ui-agent-preset apply', () => {
 
 
   it('loads the header label from the shared roster store', async () => {
-    const { ctx, slots } = await bench()
+    const { ctx, slots, moveDefault, remote } = await bench()
     declareRoot(slots)
     declareConversation(slots)
     ctx.provide('conversation', {} as never)
@@ -1141,6 +1141,11 @@ describe('ui-agent-preset apply', () => {
     await label.load()
 
     expect(label.hooks.agentPresets.getSnapshot().options).toEqual([{ id: 'standard' }])
+    moveDefault()
+    remote.emit('agent-preset/catalog-changed', [])
+    await vi.waitFor(() => {
+      expect(label.hooks.agentPresets.getSnapshot().options).toEqual([{ id: 'standard' }, { id: 'minimal' }])
+    })
   })
 
   it('stages the creator preset and starts a session from the section', async () => {
