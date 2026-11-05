@@ -31,6 +31,12 @@ const CORE_BUILD_PACKAGE = '@deepseek-ai/dsh-subprocess-local'
 const WEB_PROFILE = PROFILE_TEMPLATES.web as ProfileTemplate
 const DESKTOP_BUNDLES = [...WEB_PROFILE.bundles, DESKTOP_HOST_PACKAGE]
 const WORKSPACE_SETTINGS = 'nodeLinker: hoisted\nautoInstallPeers: false\n'
+
+function configuredPluginBundles(): string[] {
+  const raw = process.env.DSH_DESKTOP_PLUGIN_BUNDLES?.trim()
+  if (raw === undefined || raw === '') return []
+  return [...new Set(raw.split(',').map(value => value.trim()).filter(Boolean))]
+}
 function writeJson(path: string, value: unknown): void {
   writeFileSync(path, `${JSON.stringify(value, undefined, 2)}\n`, { mode: 0o600 })
 }
@@ -139,7 +145,7 @@ export function createRuntimeProjectMetadata(projectDir: string, release: Deskto
     private: true,
     version: '0.0.0',
     dependencies: desktopCorePackageOverrides(packageSet),
-    dsh: { profile: { bundles: [...DESKTOP_BUNDLES] } },
+    dsh: { profile: { bundles: [...DESKTOP_BUNDLES, ...configuredPluginBundles()] } },
   }
   writeJson(join(projectDir, 'package.json'), manifest)
   writeFileSync(
