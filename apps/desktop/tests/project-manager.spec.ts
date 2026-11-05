@@ -43,13 +43,56 @@ afterEach(() => {
 })
 
 describe('desktop external plugin profile', () => {
+  it('adds packaged product bundles to an existing desktop profile while preserving plugin settings', async () => {
+    const { manager } = setup()
+    await manager.applyRelease()
+    seedPlugin(manager)
+    writeFileSync(join(manager.paths.profile, 'cordis.patch.yml'), '# user settings\n[]\n')
+    writeFileSync(join(manager.paths.profile, 'pnpm-lock.yaml'), 'user lockfile')
+    writeFileSync(join(manager.runtime.dsh, 'package.json'), JSON.stringify({ dsh: { profile: { bundles: ['@kingsoftcloud/agentkit-studio'] } } }))
+    await manager.applyRelease()
+    const manifest = readProfileManifest('dsh', manager.paths.profile)
+    expect(manifest.dsh?.profile?.bundles).toContain('@kingsoftcloud/agentkit-studio')
+    expect(manifest.dsh?.profile?.bundles).toContain('plugin')
+    expect(manifest.dependencies?.plugin).toBe('1.0.0')
+    expect(readFileSync(join(manager.paths.profile, 'cordis.patch.yml'), 'utf8')).toBe('# user settings\n[]\n')
+    expect(readFileSync(join(manager.paths.profile, 'pnpm-lock.yaml'), 'utf8')).toBe('user lockfile')
+    await manager.applyRelease()
+    expect(JSON.parse(readFileSync(join(manager.paths.profile, 'package.json'), 'utf8'))).toEqual(manifest)
+  })
+
+  it('does not re-enable a product bundle disabled by the user or recovery', async () => {
+    const { manager } = setup()
+    writeFileSync(join(manager.runtime.dsh, 'package.json'), JSON.stringify({ dsh: { profile: { bundles: ['@kingsoftcloud/agentkit-studio'] } } }))
+    await manager.applyRelease()
+    await manager.disableAllPlugins()
+    await manager.applyRelease()
+    expect(readProfileManifest('dsh', manager.paths.profile).dsh?.profile?.bundles).not.toContain('@kingsoftcloud/agentkit-studio')
+    writeFileSync(join(manager.runtime.dsh, 'package.json'), JSON.stringify({ dsh: { profile: { bundles: ['@kingsoftcloud/agentkit-studio', 'new-product-bundle'] } } }))
+    await manager.applyRelease()
+    const bundles = readProfileManifest('dsh', manager.paths.profile).dsh?.profile?.bundles
+    expect(bundles).toContain('new-product-bundle')
+    expect(bundles).not.toContain('@kingsoftcloud/agentkit-studio')
+  })
+
+  it('rejects malformed product activation history without changing the profile', async () => {
+    const { manager } = setup()
+    await manager.applyRelease()
+    const manifestPath = join(manager.paths.profile, 'package.json')
+    const before = readFileSync(manifestPath, 'utf8')
+    writeFileSync(join(manager.paths.profile, 'desktop-product-bundles.json'), '{broken')
+    writeFileSync(join(manager.runtime.dsh, 'package.json'), JSON.stringify({ dsh: { profile: { bundles: ['product'] } } }))
+    await expect(manager.applyRelease()).rejects.toThrow()
+    expect(readFileSync(manifestPath, 'utf8')).toBe(before)
+  })
+
   it('uses packaged product bundles for a clean profile without relying on launch environment', async () => {
     const { manager } = setup()
     const manifestPath = join(manager.runtime.dsh, 'package.json')
     writeFileSync(manifestPath, JSON.stringify({ type: 'module', dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@kingsoftcloud/agentkit-studio'] } } }))
     await manager.applyRelease()
-    const manifest = JSON.parse(readFileSync(join(manager.paths.profile, 'package.json'), 'utf8'))
-    expect(manifest.dsh.profile.bundles).toContain('@kingsoftcloud/agentkit-studio')
+    const manifest = readProfileManifest('dsh', manager.paths.profile)
+    expect(manifest.dsh?.profile?.bundles).toContain('@kingsoftcloud/agentkit-studio')
   })
   it('preserves installed packages, profile state, and the lockfile when preparing a launch', async () => {
     const { manager } = setup()
@@ -123,13 +166,13 @@ describe('desktop external plugin profile', () => {
     expect(backupPath).toBe(join(manager.paths.profile, backups[0]!))
     expect(readFileSync(join(manager.paths.profile, backups[0]!), 'utf8')).toBe(': broken')
     expect(existsSync(join(manager.paths.profile, 'node_modules/plugin/package.json'))).toBe(true)
-    const manifest = JSON.parse(readFileSync(join(manager.paths.profile, 'package.json'), 'utf8')) as {
+    const manifest = readProfileManifest('dsh', manager.paths.profile) as {
       dependencies: Record<string, string>
       dsh: { profile: { bundles: string[] } }
     }
-    expect(manifest.dependencies.plugin).toBe('1.0.0')
-    expect(manifest.dsh.profile.bundles).not.toContain('plugin')
-    expect(manifest.dsh.profile.bundles).toContain('@deepseek-ai/dsh-web-app')
+    expect(manifest.dependencies?.plugin).toBe('1.0.0')
+    expect(manifest.dsh?.profile?.bundles).not.toContain('plugin')
+    expect(manifest.dsh?.profile?.bundles).toContain('@deepseek-ai/dsh-web-app')
     await manager.applyRelease()
     expect(readFileSync(patch, 'utf8')).toContain('[]')
   })

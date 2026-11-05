@@ -176,16 +176,44 @@ export function createDevelopmentProjectMetadata(projectDir: string, release: De
   writeFileSync(join(projectDir, 'pnpm-workspace.yaml'), workspaceFile(), { mode: 0o600 })
 }
 
-/** Initialize the desktop profile and retain its private bundle in existing compositions. */
-export function createPluginProfile(projectDir: string, defaults: readonly string[] = DESKTOP_BUNDLES): void {
-  initProfile(projectDir, [...defaults])
+function ensureDesktopHost(projectDir: string): void {
   const manifest = readProfileManifest('dsh', projectDir)
-  const bundles = manifest.dsh?.profile?.bundles ?? []
-  if (bundles.includes(DESKTOP_HOST_PACKAGE)) return
-  const hostIndex = bundles.findLastIndex(name => WEB_PROFILE.bundles.includes(name)) + 1
+  const selected = manifest.dsh?.profile?.bundles ?? []
+  if (selected.includes(DESKTOP_HOST_PACKAGE)) return
+  const hostIndex = selected.findLastIndex(name => WEB_PROFILE.bundles.includes(name)) + 1
   writeProfileBundles(projectDir, manifest, [
-    ...bundles.slice(0, hostIndex), DESKTOP_HOST_PACKAGE, ...bundles.slice(hostIndex),
+    ...selected.slice(0, hostIndex), DESKTOP_HOST_PACKAGE, ...selected.slice(hostIndex),
   ])
+}
+
+/**
+ * Initialize profile files and add newly shipped product bundles once, without installing packages.
+ * Later deactivation, including native recovery, survives subsequent launches.
+ * @param projectDir - Desktop-owned external plugin profile directory.
+ * @param bundles - Default bundle list from the packaged runtime.
+ */
+export function createPluginProfile(projectDir: string, bundles: readonly string[] = DESKTOP_BUNDLES): void {
+  initProfile(projectDir, [...bundles])
+  ensureDesktopHost(projectDir)
+  const products = bundles.filter(name => !DESKTOP_BUNDLES.includes(name))
+  if (products.length === 0) return
+  const historyPath = join(projectDir, 'desktop-product-bundles.json')
+  const history: unknown = existsSync(historyPath) ? JSON.parse(readFileSync(historyPath, 'utf8')) : []
+  if (!Array.isArray(history) || history.some(name => typeof name !== 'string' || name.trim() === '')) {
+    throw new Error('desktop project: invalid product bundle activation history')
+  }
+  const added = products.filter(name => !history.includes(name))
+  if (added.length === 0) return
+  const manifest = readProfileManifest('dsh', projectDir)
+  const current = manifest.dsh?.profile?.bundles ?? []
+  if (!Array.isArray(current) || current.some(name => typeof name !== 'string' || name.trim() === '')) {
+    throw new Error('desktop project: invalid profile bundle list')
+  }
+  const missing = added.filter(name => !current.includes(name))
+  if (missing.length > 0) writeProfileBundles(projectDir, manifest, [...current, ...missing])
+  // Persist after the manifest so an interrupted launch can retry the addition.
+  // Remember observed defaults even when recovery later disables the bundle.
+  writeJson(historyPath, [...new Set([...(history as string[]), ...products])])
 }
 
 /** Product defaults travel with the sealed runtime, never with launch-time environment. */
