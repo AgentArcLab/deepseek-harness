@@ -158,19 +158,20 @@ it.each([['darwin', 'arm64', 'mac-arm64', 'stable-mac.yml'], ['darwin', 'x64', '
   expect(() => resolveDesktopAutoUpdateConfig({ DSH_DESKTOP_UPDATE_CHANNEL: 'latest' }, platform, arch)).toThrow(/channel/u)
 })
 
-it('uses the Studio prefix for sealed Windows Studio production feeds and stable binaries', () => {
+it.each([['darwin', 'arm64', 'mac-arm64'], ['darwin', 'x64', 'mac-x64'], ['win32', 'x64', 'win-x64']] as const)
+('uses Studio feed and binary prefixes for sealed Studio production on %s/%s', (platform, arch, target) => {
   const environment = {
     DSH_DESKTOP_APP_ID: 'com.kingsoftcloud.agentkit-studio',
     DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
     DSH_DESKTOP_UPDATE_ORIGIN: 'https://agentkit.ks3-cn-beijing.ksyuncs.com',
     DSH_DESKTOP_UPDATE_CHANNEL: 'stable',
   }
-  expect(resolveDesktopAutoUpdateConfig(environment, 'win32', 'x64')).toMatchObject({
+  expect(resolveDesktopAutoUpdateConfig(environment, platform, arch)).toMatchObject({
     channel: 'stable',
-    publicUrl: 'https://agentkit.ks3-cn-beijing.ksyuncs.com/studio/feeds/win-x64/',
-    keyPrefix: 'studio/feeds/win-x64',
-    binaryKeyPrefix: 'studio/bin/win-x64/stable',
+    publicUrl: `https://agentkit.ks3-cn-beijing.ksyuncs.com/studio/feeds/${target}/`,
+    keyPrefix: `studio/feeds/${target}`,
+    binaryKeyPrefix: `studio/bin/${target}/stable`,
   })
-  expect(resolveDesktopAutoUpdateConfig({ ...environment, DSH_DESKTOP_UPDATE_CHANNEL: 'nightly' }, 'win32', 'x64'))
-    .toMatchObject({ channel: 'nightly', binaryKeyPrefix: 'studio/bin/win-x64' })
+  expect(resolveDesktopAutoUpdateConfig({ ...environment, DSH_DESKTOP_UPDATE_CHANNEL: 'nightly' }, platform, arch))
+    .toMatchObject({ channel: 'nightly', binaryKeyPrefix: `studio/bin/${target}` })
 })
