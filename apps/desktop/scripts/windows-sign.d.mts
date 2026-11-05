@@ -10,8 +10,10 @@ export function buildWindowsSigningEnvironment(environment: NodeJS.ProcessEnv, i
   signTool: string
   path: string
   isNest: boolean
-  tokenPin: string
-  keyContainer: string
+  mode?: 'token' | 'certificate-store'
+  thumbprint?: string
+  tokenPin?: string
+  keyContainer?: string
 }): NodeJS.ProcessEnv
 
 /**
@@ -28,6 +30,7 @@ export function resolveWindowsUpdatePublisher(certificateFile: string | undefine
  * @returns The signing hook.
  */
 export function createWindowsTokenSigner(options: {
+  mode?: string | undefined
   certificateFile?: string | undefined
   signTool?: string | undefined
   tokenPin?: string | undefined

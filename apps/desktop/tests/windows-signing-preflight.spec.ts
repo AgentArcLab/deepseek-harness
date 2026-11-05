@@ -100,6 +100,21 @@ it('compiles one new probe and verifies one production-format signature before s
   expect(events).not.toContain('fixture-pin')
 })
 
+it('uses certificate-store preflight without inspecting token identity or PIN credentials', async () => {
+  const options = await fixture()
+  const environment: NodeJS.ProcessEnv = {
+    ...options.environment,
+    DSH_DESKTOP_WINDOWS_SIGNING_MODE: 'certificate-store',
+    DSH_DESKTOP_WINDOWS_KEY_CONTAINER: undefined,
+    DSH_DESKTOP_WINDOWS_TOKEN_PIN: undefined,
+  }
+  const inspectIdentity = vi.fn(async () => { throw new Error('token identity must not be read') })
+  await preflightWindowsSigning({ ...options, environment, inspectIdentity })
+  expect(inspectIdentity).not.toHaveBeenCalled()
+  expect(options.sequence).toEqual(['compile', 'inspect', 'sign', 'inspect'])
+  expect(options.sign).toHaveBeenCalledOnce()
+})
+
 it.each(['interlock', 'fatal', 'compiler', 'certificate', 'signTool', 'pin', 'audit'] as const)
 ('rejects static %s failure without compiling or signing', async (failure) => {
   const options = await fixture()

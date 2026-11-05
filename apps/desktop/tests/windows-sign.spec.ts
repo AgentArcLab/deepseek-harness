@@ -48,6 +48,36 @@ const CERTIFICATE_FILE = 'C:\\release\\server.cer'
 const SIGN_SCRIPT = resolve(import.meta.dirname, '../scripts/windows-sign.cmd')
 
 describe('Windows token signing', () => {
+  it('selects an authenticated certificate store without hardware PIN credentials', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-store-signing-'))
+    try {
+      const certificateFile = join(root, 'server.cer')
+      const signTool = join(root, 'signtool.exe')
+      await writeFile(certificateFile, 'code-signing-certificate-fixture')
+      await writeFile(signTool, 'fixture')
+      expect(() => createWindowsTokenSigner({ certificateFile, signTool, mode: 'certificate-store' })).not.toThrow()
+      expect(() => createWindowsTokenSigner({ certificateFile, signTool, mode: 'invalid' })).toThrow('signing mode')
+      expect(() => createWindowsTokenSigner({ certificateFile, signTool })).toThrow('KEY_CONTAINER')
+      const env = buildWindowsSigningEnvironment({ CERTUM_TOTP_SECRET: 'private-fixture', DSH_DESKTOP_WINDOWS_TOKEN_PIN: 'inherited' }, {
+        certificateFile, signTool, path: join(root, 'app.exe'), isNest: false,
+        mode: 'certificate-store', thumbprint: 'A'.repeat(40),
+      })
+      expect(env.CERTUM_TOTP_SECRET).toBeUndefined()
+      expect(env.DSH_DESKTOP_WINDOWS_TOKEN_PIN).toBeUndefined()
+      expect(env.DSH_DESKTOP_WINDOWS_KEY_CONTAINER).toBeUndefined()
+      expect(env.DSH_DESKTOP_WINDOWS_SIGNING_MODE).toBe('certificate-store')
+      expect(env.DSH_DESKTOP_WINDOWS_SIGN_THUMBPRINT).toBe('A'.repeat(40))
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
+  it('seals the certificate-store command without hardware-token arguments', async () => {
+    const text = (await readFile(SIGN_SCRIPT)).toString('ascii')
+    expect(text).toContain('if "%signingMode%"=="certificate-store" goto certificateStore\r\n')
+    expect(text).toContain('set "DSH_DESKTOP_WINDOWS_SIGNING_MODE="\r\n')
+    expect(text).toContain('set "DSH_DESKTOP_WINDOWS_SIGN_THUMBPRINT="\r\n')
+    expect(text).toContain('"%signTool%" sign /v /fd sha256 /sha1 "%thumbprint%" /s My %appendSignature% "%targetFile%"\r\n')
+  })
+
   it.each(['invalid-primary', 'timestamp-exhausted', 'timestamp-recovered', 'normalization-corrupt'] as const)(
     'keeps hardware protection separate from %s', async (mode) => {
       const root = await mkdtemp(join(tmpdir(), 'dsh-sign-completion-'))

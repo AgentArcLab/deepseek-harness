@@ -38,6 +38,7 @@ export async function preflightWindowsSigning(options: SigningPreflightOptions):
   const { environment, runDirectory } = options
   const record = (event: object): void => { recordPackagingEvent(runDirectory, event) }
   const signer = createWindowsTokenSigner({
+    mode: environment.DSH_DESKTOP_WINDOWS_SIGNING_MODE,
     certificateFile: environment.DSH_DESKTOP_WINDOWS_CER_FILE,
     signTool: environment.DSH_DESKTOP_WINDOWS_SIGNTOOL,
     keyContainer: environment.DSH_DESKTOP_WINDOWS_KEY_CONTAINER,
@@ -73,12 +74,14 @@ export async function preflightWindowsSigning(options: SigningPreflightOptions):
     compilerSha256: createHash('sha256').update(await readFile(compiler)).digest('hex'),
     signToolSha256: createHash('sha256').update(await readFile(environment.DSH_DESKTOP_WINDOWS_SIGNTOOL!)).digest('hex'),
     certificateSha256: createHash('sha256').update(certificate).digest('hex') })
-  const identity = await (options.inspectIdentity ?? inspectWindowsTokenIdentity)({
-    certificate, container: environment.DSH_DESKTOP_WINDOWS_KEY_CONTAINER!.trim(),
-    environment: scrubWindowsSigningEnvironment(environment),
-  })
-  record({ type: 'signing-preflight-public-identity', result: identity, pinSupplied: false })
-  if (identity !== 'matched') throw new Error(windowsTokenIdentityFailure(identity))
+  if (environment.DSH_DESKTOP_WINDOWS_SIGNING_MODE !== 'certificate-store') {
+    const identity = await (options.inspectIdentity ?? inspectWindowsTokenIdentity)({
+      certificate, container: environment.DSH_DESKTOP_WINDOWS_KEY_CONTAINER!.trim(),
+      environment: scrubWindowsSigningEnvironment(environment),
+    })
+    record({ type: 'signing-preflight-public-identity', result: identity, pinSupplied: false })
+    if (identity !== 'matched') throw new Error(windowsTokenIdentityFailure(identity))
+  }
   await (options.compile ?? compileProbe)(compiler, source, output, environment)
   const inspect = options.inspect ?? inspectWindowsRuntimeSignature
   if ((await inspect(output)).status !== 'NotSigned') throw new Error('Windows signing preflight requires a new unsigned probe')

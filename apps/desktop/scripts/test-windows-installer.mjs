@@ -35,6 +35,7 @@ const signingEnvironment = process.argv.includes('--signed') ? loadDesktopPackag
 const signingRun = process.argv.includes('--signed')
   ? createPackagingRun(join(output, 'packaging-runs'), { target: 'installer-test' }) : undefined
 const sign = process.argv.includes('--signed') ? createWindowsTokenSigner({
+  mode: signingEnvironment.DSH_DESKTOP_WINDOWS_SIGNING_MODE,
   certificateFile: signingEnvironment.DSH_DESKTOP_WINDOWS_CER_FILE,
   signTool: signingEnvironment.DSH_DESKTOP_WINDOWS_SIGNTOOL,
   tokenPin: signingEnvironment.DSH_DESKTOP_WINDOWS_TOKEN_PIN,
