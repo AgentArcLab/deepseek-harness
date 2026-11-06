@@ -315,6 +315,19 @@ describe('Desktop local packaging configuration', () => {
       }).toThrow(/APPLE_KEYCHAIN/u)
     })
   })
+  it('accepts an existing macOS signing keychain without p12 credentials and rejects ambiguous settings', async () => {
+    await withDirectory(async (directory) => {
+      const keychain = join(directory, 'signing.keychain-db')
+      const environment = { ...RELEASE, ...MAC_IDENTITY, DSH_DESKTOP_MACOS_SIGNING_KEYCHAIN: keychain }
+      expect(() => { validateDesktopPackageEnvironment(environment, MACOS, { skipNotarization: true }) }).toThrow(/readable local file/u)
+      await writeFile(keychain, 'fixture')
+      expect(() => { validateDesktopPackageEnvironment(environment, MACOS, { skipNotarization: true }) }).not.toThrow()
+      for (const conflict of [{ CSC_LINK: keychain }, { CSC_KEY_PASSWORD: '' }]) {
+        expect(() => { validateDesktopPackageEnvironment({ ...environment, ...conflict }, MACOS, { skipNotarization: true }) })
+          .toThrow(/never both/u)
+      }
+    })
+  })
 })
 
 it('owns macOS tuning in the local file and validates it before signing credentials', async () => {

@@ -67,3 +67,28 @@ describe('temporary macOS signing identity', () => {
     expect(paths.every(path => !existsSync(dirname(path)))).toBe(true)
   })
 })
+
+
+it.each([false, true])('uses an explicitly selected existing keychain without modifying it; build failure %s', async (fails) => {
+  const run = vi.fn<(command: string, args: string[]) => string>(() => '')
+  const keychain = '/existing/signing.keychain-db'
+  let probe = ''
+  const action = async (env: NodeJS.ProcessEnv) => {
+    expect(env.CSC_KEYCHAIN).toBe(keychain)
+    probe = env.DSH_DESKTOP_MACOS_SIGNING_PROBE!
+    expect(existsSync(dirname(probe))).toBe(true)
+    if (fails) throw new Error('build failure')
+  }
+  const result = withMacOSSigningKeychain({ DSH_DESKTOP_MACOS_SIGNING_KEYCHAIN: keychain, DSH_DESKTOP_MACOS_SIGNING_IDENTITY: 'Example (TEAMID1234)' }, action, run)
+  if (fails) await expect(result).rejects.toThrow('build failure')
+  else await result
+  expect(existsSync(dirname(probe))).toBe(false)
+  expect(run.mock.calls.filter(([command]) => command === '/usr/bin/security')).toHaveLength(0)
+  expect(run.mock.calls.find(([command]) => command === '/usr/bin/codesign')?.[1]).toContain(keychain)
+})
+
+it('rejects ambiguous p12 and keychain settings before invoking either identity', async () => {
+  const run = vi.fn(() => '')
+  await expect(withMacOSSigningKeychain({ ...environment, DSH_DESKTOP_MACOS_SIGNING_KEYCHAIN: '/existing' }, async () => {}, run)).rejects.toThrow(/never both/u)
+  expect(run).not.toHaveBeenCalled()
+})

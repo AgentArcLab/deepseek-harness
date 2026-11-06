@@ -1,4 +1,4 @@
-/** Own a temporary PKCS#12 signing identity for one macOS packaging invocation. */
+/** Scope one macOS packaging invocation to its explicitly configured signing keychain. */
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -35,17 +35,31 @@ function readUserKeychains(run) {
 }
 
 /**
- * Import and authorize the required p12 before work; delete the owned keychain after work settles.
+ * Probe an explicitly configured existing keychain, or import a p12 into an owned temporary keychain.
+ * An existing keychain is never unlocked, modified, or deleted by this invocation.
  * Children receive only its path, never the p12 password. Existing login keychains are not unlocked.
  * codesign resolves an identity only from a keychain on the user search list, so the owned keychain
  * is prepended during the run and the previous list is restored before deletion.
  * Abrupt process termination requires the CI runner to clean its temporary directory.
- * @param {NodeJS.ProcessEnv} environment Validated platform configuration with local CSC_LINK and CSC_KEY_PASSWORD.
+ * @param {NodeJS.ProcessEnv} environment Validated configuration selecting DSH_DESKTOP_MACOS_SIGNING_KEYCHAIN or local CSC_LINK and CSC_KEY_PASSWORD.
  * @param {(environment: NodeJS.ProcessEnv) => Promise<void>} action All signing work, settled before cleanup.
  * @param {(command: string, args: string[]) => string} run Apple command executor.
  * @returns {Promise<void>} Resolves after work and cleanup; rejects on setup, work, or cleanup failure.
  */
 export async function withMacOSSigningKeychain(environment, action, run = execute) {
+  const existing = environment.DSH_DESKTOP_MACOS_SIGNING_KEYCHAIN
+  if (existing !== undefined) {
+    if (environment.CSC_LINK !== undefined || environment.CSC_KEY_PASSWORD !== undefined) throw new Error('desktop macOS signing: configure either a signing keychain or a p12, never both')
+    const directory = mkdtempSync(join(tmpdir(), 'dsh-macos-signing-probe-'))
+    try {
+      const probe = join(directory, 'probe')
+      run('/bin/cp', ['/usr/bin/true', probe])
+      run('/usr/bin/codesign', ['--force', '--sign', `Developer ID Application: ${environment.DSH_DESKTOP_MACOS_SIGNING_IDENTITY}`, '--keychain', existing, '--timestamp', '--options', 'runtime', probe])
+      run('/usr/bin/codesign', ['--verify', '--strict', probe])
+      await action({ ...environment, CSC_KEYCHAIN: existing, DSH_DESKTOP_MACOS_SIGNING_PROBE: probe })
+    } finally { rmSync(directory, { recursive: true, force: true }) }
+    return
+  }
   const certificate = environment.CSC_LINK
   const exportPassword = environment.CSC_KEY_PASSWORD
   if (!certificate || exportPassword === undefined) throw new Error('desktop macOS signing: CSC_LINK and CSC_KEY_PASSWORD are required')
