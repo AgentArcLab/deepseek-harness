@@ -22,6 +22,7 @@ import {
 import type { DesktopPaths } from './paths.ts'
 import type { DesktopRelease } from './release.ts'
 import { readDesktopRuntime } from './runtime-tree.ts'
+import { writeAlignmentReport, type AlignmentLogCopy, type PluginMigrationOutcome } from './plugin-alignment-log.ts'
 import { initProfile, readProfileManifest, writeProfileBundles, removeLinkProjections, sanitizeProfile } from '@deepseek-ai/dsh-app-boot'
 import { PROFILE_TEMPLATES, type ProfileTemplate } from '@deepseek-ai/dsh-official-bundles'
 
@@ -39,6 +40,32 @@ function configuredPluginBundles(): string[] {
 }
 function writeJson(path: string, value: unknown): void {
   writeFileSync(path, `${JSON.stringify(value, undefined, 2)}\n`, { mode: 0o600 })
+}
+
+function packageVersion(directory: string): string | undefined {
+  try {
+    const manifest = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')) as { version?: unknown }
+    return typeof manifest.version === 'string' ? manifest.version : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function activationHistory(projectDir: string): readonly string[] {
+  try {
+    const history: unknown = JSON.parse(readFileSync(join(projectDir, 'desktop-product-bundles.json'), 'utf8'))
+    return Array.isArray(history) ? history.filter((value): value is string => typeof value === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+function selectedBundles(projectDir: string): readonly string[] {
+  try {
+    return readProfileManifest('dsh', projectDir).dsh?.profile?.bundles ?? []
+  } catch {
+    return []
+  }
 }
 
 function workspaceFile(overrides: Readonly<Record<string, string>> = {}): string {
@@ -83,16 +110,69 @@ export class DesktopProjectManager {
     return this.withLock(() => sanitizeProfile('dsh', this.paths.profile, DESKTOP_BUNDLES))
   }
 
+  /** Inspect activation and profile resolution without changing packages or selection. */
+  private inspectMigration(): {
+    copies: readonly AlignmentLogCopy[]
+    outcomes: readonly PluginMigrationOutcome[]
+    bundledVersion?: string
+    loadedVersion?: string
+  } {
+    const products = readRuntimeProfileBundles(this.runtime.dsh).filter(name => !DESKTOP_BUNDLES.includes(name))
+    const history = activationHistory(this.paths.profile)
+    const selected = selectedBundles(this.paths.profile)
+    const copiesByName = new Map<string, AlignmentLogCopy>()
+    for (const packageName of new Set([...history, ...products])) {
+      const path = join(this.paths.profile, 'node_modules', packageName)
+      if (!existsSync(path)) continue
+      copiesByName.set(packageName, { packageName, path, version: packageVersion(path) ?? null })
+    }
+    const copies = [...copiesByName.values()]
+    const outcomes: PluginMigrationOutcome[] = []
+    for (const packageName of products) {
+      const copy = copiesByName.get(packageName)
+      const bundledVersion = packageVersion(join(this.runtime.dsh, 'node_modules', packageName))
+      const resolvedVersion = copy === undefined ? bundledVersion : copy.version ?? undefined
+      if (!history.includes(packageName)) {
+        outcomes.push({
+          packageName, action: 'reselected', previousVersion: copy?.version ?? undefined, bundledVersion,
+          resolvedVersion, profileCopyPath: copy?.path, installationBacked: copy === undefined,
+          reason: 'currently sealed product is selected by activation history',
+        })
+        continue
+      }
+      if (selected.includes(packageName) && copy !== undefined && (bundledVersion === undefined || copy.version !== bundledVersion)) {
+        const warning = bundledVersion === undefined
+          ? 'sealed runtime copy is unavailable; the profile package remains selected'
+          : `profile package ${copy.version ?? 'unknown'} shadows sealed runtime ${bundledVersion} and is left unchanged`
+        outcomes.push({
+          packageName, action: 'degraded', previousVersion: copy.version ?? undefined, bundledVersion,
+          resolvedVersion, profileCopyPath: copy.path, installationBacked: false,
+          reason: 'profile package takes precedence and is not rewritten', warning,
+        })
+      }
+    }
+    return {
+      copies, outcomes,
+      bundledVersion: outcomes.find(outcome => outcome.bundledVersion !== undefined)?.bundledVersion,
+      loadedVersion: outcomes.find(outcome => outcome.resolvedVersion !== undefined)?.resolvedVersion,
+    }
+  }
+
   /**
    * Load application metadata and prepare the external plugin profile without installing packages.
+   * @param options - startup diagnostics owned by the shell; omitted by recovery-only callers.
    */
-  async applyRelease(): Promise<void> {
+  async applyRelease(options: { readonly logsDirectory?: string | undefined } = {}): Promise<void> {
     await this.withLock(() => {
       // Validation only: an unreadable or mismatched runtime descriptor stops preparation before the Host starts.
       readDesktopRuntime(this.runtime.dsh)
       migrateProfileSettings(this.paths.profile)
+      const migration = options.logsDirectory === undefined ? undefined : this.inspectMigration()
       createPluginProfile(this.paths.profile, readRuntimeProfileBundles(this.runtime.dsh))
       removeLinkProjections(this.paths.profile)
+      if (options.logsDirectory !== undefined && migration !== undefined) {
+        writeAlignmentReport(options.logsDirectory, migration)
+      }
     })
   }
 

@@ -6,7 +6,7 @@ import { resolveDesktopPaths } from '../src/paths.ts'
 import { createPluginProfile, DesktopProjectManager } from '../src/project-manager.ts'
 import { readProfileManifest, writeProfileManifest, readProfilePlugins } from '@deepseek-ai/dsh-app-boot'
 import { runtimeFixture } from './runtime-fixture.ts'
-
+import { ALIGNMENT_LOG_FILE } from '../src/plugin-alignment-log.ts'
 const roots: string[] = []
 function temporaryRoot(): string {
   const root = mkdtempSync(join(tmpdir(), 'dsh-desktop-test-'))
@@ -122,6 +122,51 @@ describe('desktop external plugin profile', () => {
     expect(readProfileManifest('dsh', manager.paths.profile).dependencies?.[product]).toBe('1.0.0')
     expect(JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8'))).toMatchObject({ version: '1.0.0' })
     expect(readFileSync(join(manager.paths.profile, 'pnpm-lock.yaml'), 'utf8')).toBe('user lockfile')
+  })
+
+  it('records retained deactivation without claiming runtime replacement', async () => {
+    const { root, manager } = setup()
+    const product = '@kingsoftcloud/agentkit-studio'
+    const logsDirectory = join(root, 'logs')
+    writeFileSync(join(manager.runtime.dsh, 'package.json'), JSON.stringify({ dsh: { profile: { bundles: [product] } } }))
+    const bundled = join(manager.runtime.dsh, 'node_modules', product)
+    mkdirSync(bundled, { recursive: true })
+    writeFileSync(join(bundled, 'package.json'), JSON.stringify({ name: product, version: '9.0.0' }))
+    await manager.applyRelease()
+    await manager.disableAllPlugins()
+    const installed = join(manager.paths.profile, 'node_modules', product)
+    mkdirSync(installed, { recursive: true })
+    writeFileSync(join(installed, 'package.json'), JSON.stringify({ name: product, version: '1.0.0' }))
+    const profileManifest = join(manager.paths.profile, 'package.json')
+    const manifest = JSON.parse(readFileSync(profileManifest, 'utf8')) as { dependencies: Record<string, string> }
+    manifest.dependencies[product] = '1.0.0'
+    writeFileSync(profileManifest, JSON.stringify(manifest))
+
+    await manager.applyRelease({ logsDirectory })
+    const selected = JSON.parse(readFileSync(join(logsDirectory, ALIGNMENT_LOG_FILE), 'utf8')) as Record<string, unknown>
+    expect(selected).toMatchObject({
+      action: 'kept', bundledPluginVersion: null, loadedPluginVersion: null,
+      profileCopies: [{ packageName: product, version: '1.0.0' }],
+    })
+    expect(readProfileManifest('dsh', manager.paths.profile).dependencies?.[product]).toBe('1.0.0')
+    const current = readProfileManifest('dsh', manager.paths.profile)
+    writeProfileManifest(manager.paths.profile, {
+      ...current,
+      dsh: {
+        ...current.dsh,
+        profile: {
+          ...current.dsh?.profile,
+          bundles: (current.dsh?.profile?.bundles ?? []).filter(name => name !== product),
+        },
+      },
+    })
+
+    writeFileSync(join(manager.runtime.dsh, 'package.json'), '{}')
+    await manager.applyRelease({ logsDirectory })
+    const deactivated = JSON.parse(readFileSync(join(logsDirectory, ALIGNMENT_LOG_FILE), 'utf8')) as Record<string, unknown>
+    expect(deactivated).toMatchObject({ action: 'kept', loadedPluginVersion: null })
+    expect(JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8'))).toMatchObject({ version: '1.0.0' })
+    expect(readProfileManifest('dsh', manager.paths.profile).dsh?.profile?.bundles).not.toContain(product)
   })
 
   it('preserves sealed-product and third-party deactivation across native recovery', async () => {
