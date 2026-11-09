@@ -77,7 +77,10 @@ await handle.agent.whenIdle()
 
 `Agent.ctx` is the agent's scoped context: registrations made through it (tools, prompt sections, variables, event listeners, restrictions) apply to that agent alone and unwind on disposal. The same mechanism is what agent presets use to give one session a different capability set without affecting its neighbors.
 
+<a id="intercept-or-observe-work-in-flight"></a>
 ### Intercept or observe work in flight
+
+An engine can handle a complete accepted turn through `agent/execute-turn`; listeners call `next()` to retain the standard loop. Agents that support durable external execution expose `externalTurns`. The engine claims the exact serialized admission before effects, and recovery resumes that same open turn through its recorded owner. A missing or failing owner retains the admission and parks queued input; it never transfers execution to the default model loop. Starting external work requires an idle Agent and reserves it synchronously.
 
 `agent/request` is deprecated and retained for existing listeners. Do not add new listeners. Provider, model, and optional explicit reasoning effort are fixed at step preparation; listeners must preserve all three, including an absent effort. `AgentOptions.maxTokens` sets the output cap. Other per-request control overrides have no replacement API. See the [migration guide](../../../docs/upgrade-guide/v0.2.1-alpha.4/session-model-selection/guide.md) for affected callers.
 

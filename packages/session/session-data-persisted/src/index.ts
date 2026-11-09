@@ -77,9 +77,10 @@ export class PersistedSessionDataService extends SessionDataService {
       // path. Semantic crash repair belongs above storage: persistence returns
       // the physically valid log; an interrupted final turn receives synthetic
       // closers that are validated with the log and stored before the Session exists.
+      // A delegated turn stays open until its recorded engine settles it.
       const read = await handle.read(0, undefined, signal === undefined ? {} : { signal })
       signal?.throwIfAborted()
-      const closers = interruptedTurnClosers(read.events)
+      const closers = interruptedTurnClosers(read.events, { preserveExternalTurn: true })
       const log = checkSessionLog(
         id, structuredClone(handle.header), [...read.events, ...closers], handle.inheritedEventCount, read.eventState,
       )
@@ -108,8 +109,8 @@ export class PersistedSessionDataService extends SessionDataService {
     }
     await handle.close()
     const stored = read.events
-    // Closers stay in memory: a reader must not write to the stored log.
-    const events = [...stored, ...interruptedTurnClosers(stored)]
+    // Mirror write-mode recovery for delegated turns. Ordinary closers stay in memory.
+    const events = [...stored, ...interruptedTurnClosers(stored, { preserveExternalTurn: true })]
     let log: CheckSessionLogResult
     try {
       log = checkSessionLog(id, structuredClone(handle.header), events, handle.inheritedEventCount, read.eventState)

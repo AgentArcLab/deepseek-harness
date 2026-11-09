@@ -29,14 +29,23 @@ import {
 import { assertNever, deepFreeze } from '@deepseek-ai/dsh-util-values'
 import type { Scope } from '@deepseek-ai/dsh-scope'
 import { createScope } from '@deepseek-ai/dsh-scope'
-import type { EpochHeader, RequestContext, Session, SessionId, SessionSeq, TurnEndReason, UserMessage } from '@deepseek-ai/dsh-session'
-import { ToolCallRecovery } from '@deepseek-ai/dsh-session'
+import type {
+  EpochHeader,
+  ExternalTurnOwnership,
+  RequestContext,
+  Session,
+  SessionId,
+  SessionSeq,
+  TurnEndReason,
+  UserMessage,
+} from '@deepseek-ai/dsh-session'
+import { ExternalTurnOwnershipError, parseExternalTurnOwnership, ToolCallRecovery } from '@deepseek-ai/dsh-session'
 import { canonicalHeader, headerEquals } from '@deepseek-ai/dsh-session-store'
 import { renderContextSections } from '@deepseek-ai/dsh-system-prompt'
-import type { PromptAssembly } from '@deepseek-ai/dsh-system-prompt'
 import { ToolBatchExecutionError } from '@deepseek-ai/dsh-tools'
 import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import type { Context } from '@deepseek-ai/cordis'
+import type { ExternalTurnHost, TurnInput } from './external-turn.ts'
 import { ReactLoopInbox, type InboxProjectionState } from './inbox.ts'
 import { RuntimeContextProjection } from './runtime-context.ts'
 import { AssistantStreamAttempt } from './assistant-stream.ts'
@@ -61,17 +70,7 @@ type Phase =
 
 type StepEndReason = Extract<TurnEndReason, { kind: 'completed' | 'max-tokens' }>
 
-type PreparedStep =
-  | { kind: 'reject' }
-  | {
-    kind: 'enter'
-    messages: UserMessage[]
-    startsRequestSeries?: true
-    assembly: PromptAssembly
-    selection: Readonly<ModelSelection>
-    /** Entries the step declared; its tool batch and program calls execute only these. */
-    toolStep: ToolStep
-  }
+type PreparedStep = Extract<TurnInput, { kind: 'enter' }>
 
 /** Remove adapter-derived values before plugins propose the next request config. */
 function requestProposal(header: EpochHeader): LlmCallConfig {
@@ -111,6 +110,31 @@ function abortedCancelCause(signal: AbortSignal): AgentCancelCause | undefined {
 export class ReactLoopAgent implements Agent {
   readonly model: AgentModel
   readonly inbox: ReactLoopInbox
+  readonly externalTurns: ExternalTurnHost = {
+    contract: 'dsh.external-turn-host/v1',
+    idleAdmissionContract: 'dsh.external-turn-start/v1',
+    pending: () => {
+      const owner = this.externalTurnBoundary().externalOwner
+      if (!owner) return null
+      const { seq: _seq, ...ownership } = owner
+      return structuredClone(ownership)
+    },
+    claim: (ownership) => {
+      this.lifetimeSignal.throwIfAborted()
+      if (this.phase.kind !== 'running' || this.phase.turn !== ownership.turn) throw new ExternalTurnOwnershipError('turn_not_open')
+      const owner = parseExternalTurnOwnership(ownership, this.phase.turn)
+      const boundary = this.externalTurnBoundary()
+      if (boundary.openTurnStartSeq === null) throw new ExternalTurnOwnershipError('turn_not_open')
+      if (boundary.externalOwner) {
+        if (boundary.externalOwner.engine !== owner.engine || boundary.externalOwner.binding !== owner.binding) throw new ExternalTurnOwnershipError('owner_mismatch')
+        return boundary.externalOwner.seq
+      }
+      if (boundary.lastStepStartSeq !== null && boundary.lastStepStartSeq > boundary.openTurnStartSeq) throw new ExternalTurnOwnershipError('turn_already_started')
+      return this.session.append('turn/owner', owner).seq
+    },
+    resume: (engine, execute) => this.resumeExternalTurn(engine, execute),
+    start: (prepare, execute) => this.startExternalTurn(prepare, execute),
+  }
   private phase: Phase
   private activityDone: Promise<void> = Promise.resolve()
 
@@ -221,6 +245,132 @@ export class ReactLoopAgent implements Agent {
     })()
   }
 
+  private externalTurnBoundary() {
+    return this.loopCtx.agents.turnBoundaryOf(this.session)
+  }
+
+  private async resumeExternalTurn(engine: string, execute: Parameters<ExternalTurnHost['resume']>[1]): Promise<{ reason: TurnEndReason }> {
+    this.lifetimeSignal.throwIfAborted()
+    if (this.phase.kind !== 'idle') throw new ExternalTurnOwnershipError('agent_busy')
+    const ownership = this.externalTurns.pending()
+    if (!ownership) throw new ExternalTurnOwnershipError('turn_not_open')
+    if (ownership.engine !== engine) throw new ExternalTurnOwnershipError('owner_mismatch')
+    const done = Promise.withResolvers<void>()
+    const phase: Extract<Phase, { kind: 'running' }> = {
+      kind: 'running', abort: new AbortController(), turn: ownership.turn, step: 0, wakeRequested: false,
+    }
+    this.activityDone = done.promise
+    this.setPhase(phase)
+    let executing = true
+    let settled = false
+    try {
+      await this.loopCtx.sessions.flush(this.session)
+      phase.abort.signal.throwIfAborted()
+      const result = await this.loopCtx.agents.withInitiator(this, () => execute({ ownership, turn: ownership.turn,
+        signal: phase.abort.signal, prepareInput: async (step) => {
+          if (!executing) throw new Error('Turn execution has already settled')
+          phase.abort.signal.throwIfAborted()
+          return this.preStep('next-step', { turn: ownership.turn, step })
+        } }))
+      const cause = abortedCancelCause(phase.abort.signal)
+      const reason: TurnEndReason = cause ? { kind: 'aborted', reason: cause } : result.reason
+      this.session.append('turn/end', { turn: ownership.turn, reason })
+      await this.loopCtx.sessions.flush(this.session)
+      settled = true
+      return { reason }
+    } catch (error: unknown) {
+      return this.throwError(error)
+    } finally {
+      executing = false
+      this.setPhase({ kind: 'idle', lastTurn: ownership.turn })
+      if (settled) this.wakeQueuedExternalInput(phase.abort.signal)
+      done.resolve()
+    }
+  }
+
+  /** Start one externally owned turn from the true idle phase. */
+  private async startExternalTurn(
+    prepare: Parameters<NonNullable<ExternalTurnHost['start']>>[0],
+    execute: Parameters<NonNullable<ExternalTurnHost['start']>>[1],
+  ): Promise<{ reason: TurnEndReason }> {
+    // Rejection is synchronous and precedes any log or activity-state mutation.
+    this.lifetimeSignal.throwIfAborted()
+    if (this.phase.kind !== 'idle') throw new ExternalTurnOwnershipError('agent_busy')
+    if (this.externalTurns.pending()) throw new ExternalTurnOwnershipError('agent_busy')
+    const boundary = this.externalTurnBoundary()
+    if (boundary.openTurnStartSeq !== null) throw new ExternalTurnOwnershipError('agent_busy')
+    if (this.inbox.hasPending) throw new ExternalTurnOwnershipError('agent_busy')
+    const turn = this.phase.lastTurn + 1
+    const done = Promise.withResolvers<void>()
+    const phase: Extract<Phase, { kind: 'running' }> = {
+      kind: 'running', abort: new AbortController(), turn: this.phase.lastTurn, step: 0, wakeRequested: false,
+    }
+    this.activityDone = done.promise
+    this.setPhase(phase)
+    let executing = true
+    let opened = false
+    let ownerRecorded = false
+    let settled = false
+    let ownership: ExternalTurnOwnership | undefined
+    try {
+      // Open once so failed prepare has a recoverable unowned boundary. The
+      // owner is appended only after admission validates, then flushed before effects.
+      this.session.append('turn/start', { turn })
+      opened = true
+      phase.turn = turn
+      // Trusted admission resolves ownership without model or tool effects.
+      ownership = await prepare({ turn, signal: phase.abort.signal })
+      phase.abort.signal.throwIfAborted()
+      const validated = parseExternalTurnOwnership(ownership, turn)
+      this.session.append('turn/owner', validated)
+      ownerRecorded = true
+      await this.loopCtx.sessions.flush(this.session)
+      phase.abort.signal.throwIfAborted()
+      const result = await this.loopCtx.agents.withInitiator(this, () => execute({ ownership: validated, turn,
+        signal: phase.abort.signal, prepareInput: async (step) => {
+          if (!executing) throw new Error('Turn execution has already settled')
+          phase.abort.signal.throwIfAborted()
+          return this.preStep('next-step', { turn, step })
+        } }))
+      const cause = abortedCancelCause(phase.abort.signal)
+      const reason: TurnEndReason = cause ? { kind: 'aborted', reason: cause } : result.reason
+      this.session.append('turn/end', { turn, reason })
+      await this.loopCtx.sessions.flush(this.session)
+      settled = true
+      return { reason }
+    } catch (error: unknown) {
+      // An owned open turn remains available for explicit recovery. It never
+      // falls through to the ordinary driver or wakes queued follow-ups.
+      if (ownerRecorded) return this.throwError(error)
+      // If the turn opened without an owner, preserve its failed unowned ending
+      // for diagnosis, but still park all queued work rather than downgrading it.
+      if (opened) {
+        const cause = abortedCancelCause(phase.abort.signal)
+        const reason: TurnEndReason = cause
+          ? { kind: 'aborted', reason: cause }
+          : { kind: 'error', error: error instanceof LlmError ? error.failure : { message: errorChain(error), code: 'UNKNOWN' } }
+        try { this.session.append('turn/end', { turn, reason }) }
+        catch (closeError) {
+          return this.throwError(new AggregateError([error, closeError], 'External turn could not record its failure'))
+        }
+      }
+      return this.throwError(error)
+    } finally {
+      executing = false
+      this.setPhase({ kind: 'idle', lastTurn: opened ? turn : phase.turn })
+      if (settled) this.wakeQueuedExternalInput(phase.abort.signal)
+      done.resolve()
+    }
+  }
+
+  /** Keep queued input parked until its external owner settles.
+   * @param signal - settled activity signal; disposal must not wake new work.
+   */
+  private wakeQueuedExternalInput(signal: AbortSignal): void {
+    if (this.externalTurnBoundary().openTurnStartSeq === null
+      && abortedCancelCause(signal)?.kind !== 'disposed' && this.inbox.hasPending) this.wakeDriver()
+  }
+
   /**
    * Start one driver, or latch its wake behind maintenance or an aborted
    * activity. A wake sent while idle always opens its turn boundary, even
@@ -241,6 +391,7 @@ export class ReactLoopAgent implements Agent {
       }
       return
     }
+    if (this.externalTurns.pending()) return
     const driver = Promise.withResolvers<void>()
     this.activityDone = driver.promise
     this.setPhase({
@@ -283,7 +434,7 @@ export class ReactLoopAgent implements Agent {
     }
   }
 
-  private async preStep(target: InboxTarget, position: { turn: number; step: number }): Promise<PreparedStep> {
+  private async preStep(target: InboxTarget, position: { turn: number; step: number }): Promise<TurnInput> {
     /* v8 ignore next -- private callers establish the running phase before proposing a step */
     if (this.phase.kind !== 'running') throw new Error(`agent "${this.id}": pre-step outside running phase`)
     const signal = this.phase.abort.signal
@@ -327,6 +478,7 @@ export class ReactLoopAgent implements Agent {
     }
     phase.turn = turn
     let turnEnds: TurnEndReason | null = null
+    let externalSettled = false
     let target: InboxTarget = 'next-turn'
     try {
       while (true) {
@@ -345,6 +497,28 @@ export class ReactLoopAgent implements Agent {
           return false
         }
         signal.throwIfAborted()
+        if (phase.step === 0) {
+          let executing = true
+          try {
+            const execution = await this.dispatch.waterfall('agent/execute-turn', {
+              input: decision, turn, signal,
+              prepareInput: async (nextStep) => {
+                if (!executing) throw new Error('Turn execution has already settled')
+                signal.throwIfAborted()
+                return this.preStep('next-step', { turn, step: nextStep })
+              },
+            }, () => Promise.resolve(undefined))
+            externalSettled = execution !== undefined
+            signal.throwIfAborted()
+            if (execution !== undefined) {
+              turnEnds = execution.reason
+              break
+            }
+            if (this.externalTurns.pending()) throw new ExternalTurnOwnershipError('owner_mismatch')
+          } finally {
+            executing = false
+          }
+        }
         this.session.append('step/start', { turn, step })
         phase.step = step
         const toolRecovery = new ToolCallRecovery()
@@ -395,19 +569,23 @@ export class ReactLoopAgent implements Agent {
             : { message: errorChain(error), code: 'UNKNOWN' },
         }
         : { kind: 'aborted', reason: cause }
-      // Before `turn/end` settles the claim, the inbox returns it unless the queue was cleared.
-      try {
-        this.inbox.returnClaims()
-      } catch (returnError: unknown) {
-        // kick() contains only reported failures; the original error is in `turn/end`.
-        this.throwError(returnError)
+      // An externally owned failure leaves the original claim with its open
+      // turn for recovery; returning it would rerun delegated work as an
+      // ordinary prompt. Unowned failures retain the ordinary claim repair.
+      if (!this.externalTurns.pending()) {
+        try {
+          this.inbox.returnClaims()
+        } catch (returnError: unknown) {
+          // kick() contains only reported failures; the original error is in `turn/end`.
+          this.throwError(returnError)
+        }
       }
       if (cause !== undefined) throw error
       this.throwError(error)
     } finally {
       try {
         // oxlint-disable-next-line typescript/no-non-null-assertion -- every exit assigns a turn ending
-        this.session.append('turn/end', { turn, reason: turnEnds! })
+        if (externalSettled || !this.externalTurns.pending()) this.session.append('turn/end', { turn, reason: turnEnds! })
       } catch (error: unknown) {
         this.throwError(error)
       }

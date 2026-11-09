@@ -32,6 +32,8 @@ import { inboxProjectionDefinition, type InboxProjectionState } from './inbox.ts
 import { DEFAULT_MAX_PARALLEL_TOOL_CALLS } from './constants.ts'
 import type {} from './runtime-context.ts'
 
+export type { ExternalTurnHost, TurnInput, TurnExecutionResult } from './external-turn.ts'
+
 /** Fiber states that cannot own or serve a new lifecycle. */
 const INACTIVE_STATES: ReadonlySet<FiberState> = new Set([
   FiberState.UNLOADING,

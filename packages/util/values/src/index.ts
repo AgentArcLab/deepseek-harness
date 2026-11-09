@@ -3,6 +3,10 @@
 /** A value that round-trips through JSON without loss. */
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }
 
+const rawJsonIntrinsics = JSON as typeof JSON & {
+  isRawJSON?: (value: unknown) => value is { readonly rawJSON: string }
+}
+
 /**
  * Mark an unreachable closed-union branch.
  * @param value - impossible value; an unhandled typed variant fails at the call site.
@@ -79,7 +83,7 @@ type JsonWalkFrame =
   | { kind: 'object'; source: Record<string, unknown>; keys: string[]; index: number; key: string; target: { [key: string]: JsonValue } | undefined }
 
 /** Validate lossless JSON iteratively, optionally materializing a detached snapshot. */
-function walkJsonValue(value: unknown, detach: boolean): JsonValue | true | undefined {
+function walkJsonValue(value: unknown, detach: boolean, rawNumbers = false): JsonValue | true | undefined {
   const ancestors = new Set<object>()
   let root: JsonValue | undefined
   let parent: JsonWalkFrame | undefined
@@ -107,6 +111,11 @@ function walkJsonValue(value: unknown, detach: boolean): JsonValue | true | unde
       assign(current)
     } else if (typeof current === 'number') {
       if (!Number.isFinite(current) || Object.is(current, -0)) return undefined
+      assign(current)
+    } else if (rawJsonIntrinsics.isRawJSON?.(current)) {
+      const token = current.rawJSON
+      if (!rawNumbers || !/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(token)
+        || /[.eE]/.test(token) && !Number.isFinite(Number(token))) return undefined
       assign(current)
     } else {
       if (typeof current !== 'object') return undefined
@@ -172,6 +181,16 @@ function walkJsonValue(value: unknown, detach: boolean): JsonValue | true | unde
  */
 export function snapshotJsonValue<T>(value: T): T | undefined {
   return walkJsonValue(value, true) as T | undefined
+}
+
+/**
+ * Detach execution-local JSON while retaining intrinsic numeric raw tokens.
+ * @param value - arguments whose caller negotiated exact numeric encoding.
+ * @returns a detached snapshot, or undefined for unsupported or lossy values.
+ * @throws Exceptions from getters or proxies propagate to the caller.
+ */
+export function snapshotRawNumberJsonValue<T>(value: T): T | undefined {
+  return walkJsonValue(value, true, true) as T | undefined
 }
 
 /**

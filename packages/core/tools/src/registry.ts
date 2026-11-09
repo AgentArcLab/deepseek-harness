@@ -4,7 +4,7 @@ import type { ToolCallBlock, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ScopeKey } from '@deepseek-ai/dsh-scope'
 import type { UserMessage } from '@deepseek-ai/dsh-session'
-import type { ToolDefinition, ToolExecutionResult } from './contracts.ts'
+import type { ToolDefinition, ToolCallerOptions, ToolExecutionResult } from './contracts.ts'
 import type { ToolStep } from './step.ts'
 
 /**
@@ -15,6 +15,8 @@ import type { ToolStep } from './step.ts'
  * owns no batch execution of its entries.
  */
 export interface ToolRegistry {
+  /** Explicit support for trusted caller options in this selected root. */
+  readonly callerOptionsContract?: 'dsh.tool-batch-caller-options/v1'
   /**
    * Add one tool. A registry without scopes ignores the caller's scope.
    * @param tool - validated definition; duplicate names in the same place fail.
@@ -52,6 +54,8 @@ export interface ToolRegistry {
 export interface ToolBatchInput {
   readonly calls: readonly ToolCallBlock[]
   readonly signal: AbortSignal
+  /** Trusted caller options negotiated on the exact selected root registry. */
+  readonly callerOptions?: ToolCallerOptions
   /**
    * Positive integer limiting how many concurrency-safe calls of this batch run
    * at once; program call limits remain separate. Undefined allows

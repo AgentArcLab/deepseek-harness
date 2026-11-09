@@ -67,6 +67,20 @@ async function run(ctx: Context, name: string, agent?: Agent): Promise<string> {
 }
 
 describe('scoped tool registration', () => {
+  it('keeps final dispatch guards scoped and releases them with their owner', async () => {
+    const ctx = await mount()
+    const denied = await mintAgentScope(ctx, 'denied')
+    const allowed = await mintAgentScope(ctx, 'allowed')
+    ctx.tools.register(tool('t'))
+    ctx.tools.dispatchGuard(() => undefined)
+    denied.scope.ctx.tools.dispatchGuard(() => 'owner no longer current')
+    try {
+      expect(await run(ctx, 't', denied.key)).toBe('Error: owner no longer current')
+      expect(await run(ctx, 't', allowed.key)).toBe('ran:t')
+      await denied.scope.dispose()
+      expect(await run(ctx, 't', denied.key)).toBe('ran:t')
+    } finally { await ctx.fiber.dispose() }
+  })
   it('keeps final-result observers synchronous', () => {
     type ToolResultListener = Events['tools/result']
     type AsyncToolResultListener = () => Promise<void>

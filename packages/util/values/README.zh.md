@@ -28,6 +28,8 @@ kind: "package-library"
 
 需要 predicate 时使用 `isJsonValue()`，还需要分离副本时使用 `snapshotJsonValue()`。两者只接受无损 JSON 根值：`null`、布尔值、除负零外的有限数字、字符串、稠密的内建数组，以及只含可枚举字符串键的普通或 null-prototype 记录。循环、稀疏数组、自有 symbol 属性或自有不可枚举属性、函数和 class 实例都会被拒绝。
 
+`snapshotRawNumberJsonValue()` 是协商后的数值参数专用执行期编解码器。它保留内建 `JSON.rawJSON()` 数值标记，并分离外围数组和记录。非数值原始标记与非有限十进制标记无法通过校验。普通快照与持久化仍拒绝这些标记；只含 `rawJSON` 字符串字段的记录不会获得数值语义。
+
 ```ts
 import { isJsonValue, snapshotJsonValue, type JsonValue } from '@deepseek-ai/dsh-util-values'
 

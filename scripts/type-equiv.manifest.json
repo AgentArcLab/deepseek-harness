@@ -204,6 +204,10 @@
         {
           "source": "packages/core/agent/src/runtime-types.ts",
           "module": "./types.ts"
+        },
+        {
+          "source": "packages/core/agent-loop/src/external-turn.ts",
+          "module": "@deepseek-ai/dsh-agent/types"
         }
       ]
     },
@@ -854,6 +858,11 @@
     {
       "doc": "docs/subsystems/tools.md",
       "symbol": "ToolExecutionToken",
+      "source": "packages/core/tools/src/contracts.ts"
+    },
+    {
+      "doc": "docs/subsystems/tools.md",
+      "symbol": "ToolCallerOptions",
       "source": "packages/core/tools/src/contracts.ts"
     },
     {
@@ -3238,6 +3247,16 @@
       "doc": "docs/subsystems/otel.md",
       "symbol": "ExecutionEnvironmentSnapshot",
       "source": "packages/telemetry/otel/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/core.md",
+      "symbol": "TurnInput",
+      "source": "packages/core/agent-loop/src/external-turn.ts"
+    },
+    {
+      "doc": "docs/subsystems/core.md",
+      "symbol": "TurnExecutionResult",
+      "source": "packages/core/agent-loop/src/external-turn.ts"
     }
   ]
 }

@@ -573,6 +573,7 @@ export function createRunCodeTransport(
             arguments: normalized.dispatched,
             ...exec.agent ? { agent: exec.agent } : {},
             ...exec.toolStep !== undefined ? { toolStep: exec.toolStep } : {},
+            ...exec.resultRetention !== undefined ? { resultRetention: exec.resultRetention } : {},
             // The token keeps correlation; the target travels with it so the child inherits the parent's host and directory.
             parent: { token: exec.token, host: exec.host },
             signal: AbortSignal.any([toolSignal, controller.signal]),

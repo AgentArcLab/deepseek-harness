@@ -6,7 +6,9 @@ import type { ToolsService } from './index.ts'
 declare module '@deepseek-ai/cordis' {
   interface Events {
     /**
-     * Allow, deny, cancel, or ask before dispatch. `next()` delegates to allow;
+     * Allow, deny, cancel, ask, or negotiate deferral before dispatch. A defer
+     * without caller opt-in fails closed; v2 yields marked control JSON without
+     * tool-owned projectors or body execution. `next()` delegates to allow;
      * `cancel` selects the canonical pre-dispatch cancellation result, and missing
      * approval support turns `ask` into denial. Async gates must observe
      * `exec.signal`; the registry rechecks cancellation after they settle but

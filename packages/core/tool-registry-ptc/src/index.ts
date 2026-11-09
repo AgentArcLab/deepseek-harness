@@ -41,6 +41,7 @@ export interface PtcToolRegistryOptions {
  * binding fails as `UNKNOWN_TOOL`.
  */
 export class PtcToolRegistry implements ToolRegistry {
+  readonly callerOptionsContract = 'dsh.tool-batch-caller-options/v1' as const
   /** Program call allowance and concurrency, shared by root and included registries. */
   static readonly Config = Config
 

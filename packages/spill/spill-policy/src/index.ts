@@ -133,6 +133,7 @@ export function apply(ctx: Context, config: Config): void {
 
   ctx.on('tools/post-execute', async (exec, result, next): Promise<PostToolDecision> => {
     const decision = await next()
+    if (exec.resultRetention === 'caller/v1') return decision
     if (decision.kind !== 'accept' || Object.hasOwn(decision, 'value') || exec.name === 'read') return decision
     const content = decision.content ?? result.content
     const hasImages = content.some(block => block.type === 'image')
@@ -152,6 +153,7 @@ export function apply(ctx: Context, config: Config): void {
 
   ctx.on('tools/ptc-dispatch-log', async (dispatch, next): Promise<ContentBlock[]> => {
     const content = await next()
+    if (dispatch.exec.resultRetention === 'caller/v1') return content
     return await bound(dispatch.exec, content, dispatch.name, dispatch.subCallId, 'dispatch') ?? content
   }, { prepend: true })
 }

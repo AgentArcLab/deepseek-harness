@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.3/external-turn-ownership/guide.md
+/:
+  en: 7e29c3223f64159e
+  zh: 37e271f36cc8db57
+/external-turn-ownership:
+  en: 9b688a9357de1d48
+  zh: 8c4e731375a9637f
+/external-turn-ownership/change:
+  en: 8312f29b4c6a1c88
+  zh: 2b8059b82397137f
+/external-turn-ownership/migration:
+  en: 349e1e39a8afd360
+  zh: c02e105962cc35ec

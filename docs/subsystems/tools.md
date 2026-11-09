@@ -266,6 +266,8 @@ A `ToolRegistry` is a set of directly callable entries. Including a registry rea
  * owns no batch execution of its entries.
  */
 interface ToolRegistry {
+  /** Explicit support for trusted caller options in this selected root. */
+  readonly callerOptionsContract?: 'dsh.tool-batch-caller-options/v1'
   /**
    * Add one tool. A registry without scopes ignores the caller's scope.
    * @param tool - validated definition; duplicate names in the same place fail.
@@ -313,6 +315,8 @@ Before each model step, AgentLoop captures `ctx.tools.getAll(agent)` as a `ToolS
 interface ToolBatchInput {
   readonly calls: readonly ToolCallBlock[]
   readonly signal: AbortSignal
+  /** Trusted caller options negotiated on the exact selected root registry. */
+  readonly callerOptions?: ToolCallerOptions
   /**
    * Positive integer limiting how many concurrency-safe calls of this batch run
    * at once; program call limits remain separate. Undefined allows
@@ -383,15 +387,21 @@ interface ToolCallParent {
   /** Target the enclosing execution was prepared with; undefined for the local host. */
   readonly host: ToolHostTarget | undefined
 }
+
+/** Options negotiated by a trusted execution owner, outside model arguments. */
+interface ToolCallerOptions {
+  /** Preserve intrinsic numeric JSON tokens in execution-local arguments. */
+  readonly argumentEncoding?: 'dsh.raw-json-number/v1'
+  /** The caller retains full results after all authorization and post-policy. */
+  readonly resultRetention?: 'caller/v1'
+  /** Permit a policy to yield without entering guards, wrappers, or the body. */
+  readonly preflightDefer?: 'dsh.tool-preflight-defer/v1' | 'dsh.tool-preflight-defer/v2'
+}
 ```
 
 ```ts type-equiv
-/**
- * Parsed input to the shared invocation pipeline. The pipeline
- * adds its own token to form a {@link ToolExecution};
- * callers do not choose that token.
- */
-interface ToolExecutionInput {
+/** Parsed invocation; the pipeline adds its own opaque execution token. */
+interface ToolExecutionInput extends ToolCallerOptions {
   readonly callId: ToolCallId
   /**
    * Root model-requested call owning this execution tree. Callers omit it for
@@ -580,6 +590,9 @@ interface ToolExecutionSuccess {
   readonly isError: false
   /** Execution-local canonical value; deliberately omitted from durable events. */
   readonly value: JsonValue
+  /** Negotiated pre-dispatch control data; not a tool execution result. */
+  readonly preflightDeferred?: 'dsh.tool-preflight-defer/v2'
+  readonly preflightRejected?: never
   readonly content: ContentBlock[]
   readonly error?: never
   readonly meta?: JsonValue
@@ -595,6 +608,9 @@ interface ToolExecutionFailure {
   readonly isError: true
   readonly error: ToolFailure
   readonly value?: never
+  readonly preflightDeferred?: never
+  /** Pipeline-owned evidence that neither around-dispatch nor the body was entered. */
+  readonly preflightRejected?: 'dsh.tool-preflight-defer/v2'
   readonly content: ContentBlock[]
   readonly meta?: JsonValue
   readonly additionalContexts?: UserMessage[]
@@ -627,7 +643,8 @@ Each interception waterfall returns a typed **Decision** (the idiom shared with 
 
 ```ts type-equiv
 /**
- * Pre-dispatch decision. `allow` runs the call; `deny` materializes its
+ * Pre-dispatch decision. Negotiated `defer` yields control without execution.
+ * `allow` runs the call; `deny` materializes its
  * model-facing reason and optional structured error identity; `cancel` selects
  * the canonical cancellation result without presenting a policy denial; `ask`
  * runs only after an approval service returns `allowed-once` and otherwise
@@ -639,6 +656,7 @@ type PreToolDecision =
   | { kind: 'allow' }
   | { kind: 'deny'; reason: string; info?: ToolErrorInfo }
   | { kind: 'cancel' }
+  | { kind: 'defer'; value: JsonValue }
   | { kind: 'ask'; reason?: string; displayReason?: { readonly en: string; readonly [locale: string]: string } }
 ```
 
@@ -969,6 +987,21 @@ async execute(input: ToolBatchInput): Promise<ToolBatchResult>
 guard(guard: ToolGuard): () => void
 
 /**
+ * Register a live refusal checked after around-dispatch listeners, directly
+ * before the registered body. This does not grant or repeat approval.
+ * @param guard - synchronous refusal for the invocation about to enter its body.
+ * @returns the exact scoped disposer that removes this guard.
+ */
+dispatchGuard(guard: ToolGuard): () => void
+
+/**
+ * Check global and inherited dispatch guards at the final body boundary.
+ * @param exec - the live execution after around-dispatch listeners settle.
+ * @returns the first denial reason, or undefined when none denies.
+ */
+checkDispatchGuards(exec: ToolExecution): ToolGuardDenial | undefined
+
+/**
  * Check global and inherited guards after pre-execute policy and approval resolve.
  * @param exec - invocation whose guards are checked before dispatch.
  * @returns the first denial with its optional structured identity, or undefined when no guard denies.
@@ -1063,11 +1096,13 @@ Source: [`packages/core/tools/src/events.ts`](../../packages/core/tools/src/even
 
 #### `tools/pre-execute` — waterfall
 
-Allow, deny, cancel, or ask before dispatch. `next()` delegates to allow; `cancel` selects the canonical pre-dispatch cancellation result, and missing approval support turns `ask` into denial. Async gates must observe `exec.signal`; the registry rechecks cancellation after they settle but never abandons their promise. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent's calls.
+Allow, deny, cancel, ask, or negotiate deferral before dispatch. A defer without caller opt-in fails closed; v2 yields marked control JSON without tool-owned projectors or body execution. `next()` delegates to allow; `cancel` selects the canonical pre-dispatch cancellation result, and missing approval support turns `ask` into denial. Async gates must observe `exec.signal`; the registry rechecks cancellation after they settle but never abandons their promise. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent's calls.
 
 ```ts cordis-catalog
 /**
- * Allow, deny, cancel, or ask before dispatch. `next()` delegates to allow;
+ * Allow, deny, cancel, ask, or negotiate deferral before dispatch. A defer
+ * without caller opt-in fails closed; v2 yields marked control JSON without
+ * tool-owned projectors or body execution. `next()` delegates to allow;
  * `cancel` selects the canonical pre-dispatch cancellation result, and missing
  * approval support turns `ask` into denial. Async gates must observe
  * `exec.signal`; the registry rechecks cancellation after they settle but

@@ -100,7 +100,8 @@ interface RootSelection {
 
 class GuardLayer {
   readonly guards = new AnonymousEntries<ToolGuard>()
-  isEmpty(): boolean { return this.guards.isEmpty() }
+  readonly dispatchGuards = new AnonymousEntries<ToolGuard>()
+  isEmpty(): boolean { return this.guards.isEmpty() && this.dispatchGuards.isEmpty() }
 }
 
 /**
@@ -555,6 +556,9 @@ export class ToolsService extends Service implements ToolRegistry {
    */
   async execute(input: ToolBatchInput): Promise<ToolBatchResult> {
     const root = this.selectRoot(input.agent)
+    if (input.callerOptions !== undefined && root.callerOptionsContract !== 'dsh.tool-batch-caller-options/v1') {
+      throw new TypeError('The selected tool registry does not support caller options')
+    }
     const pipeline = new ToolExecutionPipeline(this.ctx, {
       get: (name, scope, toolStep) => {
         const entry = this.callRoot(() => root.get(name, scope))
@@ -582,6 +586,31 @@ export class ToolsService extends Service implements ToolRegistry {
    */
   guard(guard: ToolGuard): () => void {
     return this.guards.effect(this.ctx, layer => layer.guards.append(guard), { label: 'tools.guard()' })
+  }
+
+  /**
+   * Register a live refusal checked after around-dispatch listeners, directly
+   * before the registered body. This does not grant or repeat approval.
+   * @param guard - synchronous refusal for the invocation about to enter its body.
+   * @returns the exact scoped disposer that removes this guard.
+   */
+  dispatchGuard(guard: ToolGuard): () => void {
+    return this.guards.effect(this.ctx, layer => layer.dispatchGuards.append(guard), { label: 'tools.dispatchGuard()' })
+  }
+
+  /**
+   * Check global and inherited dispatch guards at the final body boundary.
+   * @param exec - the live execution after around-dispatch listeners settle.
+   * @returns the first denial reason, or undefined when none denies.
+   */
+  checkDispatchGuards(exec: ToolExecution): ToolGuardDenial | undefined {
+    for (const layer of [this.guards.global, ...this.guards.chainLayers(exec.agent)]) {
+      for (const guard of layer.dispatchGuards.values()) {
+        const denial = guard(exec)
+        if (denial !== undefined) return typeof denial === 'string' ? { reason: denial } : denial
+      }
+    }
+    return undefined
   }
 
   /**

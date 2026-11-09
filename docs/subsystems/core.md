@@ -72,7 +72,6 @@ interface Agent {
   readonly status: AgentStatus
   /** Agent-scoped context; its contributions are agent-local, unwind on disposal, and reject registration afterward. */
   readonly ctx: Context
-
   /**
    * Clear queued and steering work — unless `keepInbox` — and abort the active
    * turn or between-turn task. The first cause wins for that activity. With no
@@ -82,64 +81,60 @@ interface Agent {
    * @param options - cancellation options; `keepInbox` preserves pending work.
    */
   cancel(cause: AgentCancelCause, options?: CancelOptions): void
-
   /**
-   * Resolve after the current whole-agent activity reaches quiescence. This
-   * follows replacement work started before the observed driver retires,
-   * but does not identify the settlement of any particular message.
-   * @returns fulfillment after no active driver or maintenance task remains.
-   */
+     * Resolve after the current whole-agent activity reaches quiescence. This
+     * follows replacement work started before the observed driver retires,
+     * but does not identify the settlement of any particular message.
+     * @returns fulfillment after no active driver or maintenance task remains.
+     */
   whenIdle(): Promise<void>
-
   /**
-   * Run one non-turn maintenance task from the true idle phase. The task starts
-   * synchronously after claiming that phase; later waking input remains in the
-   * inbox until the task settles, while public status stays `idle`.
-   * `whenIdle()` follows both the task and any waking work released behind it.
-   * @param task - operation whose fulfillment or rejection is preserved, with a signal aborted by {@link cancel}.
-   * @throws synchronously when turn-driving or another maintenance task already owns the agent.
-   * @returns the task promise.
-   */
+     * Run one non-turn maintenance task from the true idle phase. The task starts
+     * synchronously after claiming that phase; later waking input remains in the
+     * inbox until the task settles, while public status stays `idle`.
+     * `whenIdle()` follows both the task and any waking work released behind it.
+     * @param task - operation whose fulfillment or rejection is preserved, with a signal aborted by {@link cancel}.
+     * @throws synchronously when turn-driving or another maintenance task already owns the agent.
+     * @returns the task promise.
+     */
   runMaintenance<T>(task: (signal: AbortSignal) => Promise<T>): Promise<T>
-
   /**
-   * Route identified input to an inbox boundary and optionally wake the driver.
-   * Waking input submitted after active cancellation is queued for the next
-   * turn and runs when the aborted activity converges to idle; a `disposed`
-   * cancel leaves it parked. A wake submitted while already idle always opens
-   * its turn boundary, even when its message is cleared before the driver
-   * claims ([driver wake convergence](../../agent-loop/src/agent.ts)).
-   * @param message - identified content and the source that supplied it.
-   * @param target - the preferred next-turn or next-step inbox boundary.
-   * @param wakeup - whether delivery may wake the driver.
-   */
+     * Route identified input to an inbox boundary and optionally wake the driver.
+     * Waking input submitted after active cancellation is queued for the next
+     * turn and runs when the aborted activity converges to idle; a `disposed`
+     * cancel leaves it parked. A wake submitted while already idle always opens
+     * its turn boundary, even when its message is cleared before the driver
+     * claims ([driver wake convergence](../../agent-loop/src/agent.ts)).
+     * @param message - identified content and the source that supplied it.
+     * @param target - the preferred next-turn or next-step inbox boundary.
+     * @param wakeup - whether delivery may wake the driver.
+     */
   send(message: UserMessage, target: InboxTarget, wakeup: boolean): void
-
   /**
-   * Queue an ordinary follow-up turn and wake the driver. The item becomes the
-   * sole ordinary message of its own turn.
-   * @param message - identified prompt content and the source that supplied it.
-   */
+     * Queue an ordinary follow-up turn and wake the driver. The item becomes the
+     * sole ordinary message of its own turn.
+     * @param message - identified prompt content and the source that supplied it.
+     */
   followup(message: UserMessage): void
-
   /**
-   * Submit steering for the nearest step. An idle driver starts a turn;
-   * a running driver consumes it at its next step boundary.
-   * A rejected step leaves steering parked in the inbox until the next
-   * wake; cancellation or disposal may discard pending steering.
-   * @param message - identified steering content and the source that supplied it.
-   */
+     * Submit steering for the nearest step. An idle driver starts a turn;
+     * a running driver consumes it at its next step boundary.
+     * A rejected step leaves steering parked in the inbox until the next
+     * wake; cancellation or disposal may discard pending steering.
+     * @param message - identified steering content and the source that supplied it.
+     */
   steer(message: UserMessage): void
-
   /**
-   * Queue model-facing context for the next pre-step without waking the
-   * driver. A running driver claims it at the nearest later step boundary;
-   * idle drivers leave it pending until follow-up or steering
-   * wakes them. It may miss a request whose pre-step already claimed its
-   * batch. Cancellation or disposal may discard pending context.
-   * @param message - identified injected context and the source that supplied it.
-   */
+     * Queue model-facing context for the next pre-step without waking the
+     * driver. A running driver claims it at the nearest later step boundary;
+     * idle drivers leave it pending until follow-up or steering
+     * wakes them. It may miss a request whose pre-step already claimed its
+     * batch. Cancellation or disposal may discard pending context.
+     * @param message - identified injected context and the source that supplied it.
+     */
   inject(message: UserMessage): void
+  /** Optional explicit whole-turn ownership and cold recovery capability. */
+  readonly externalTurns?: ExternalTurnHost
 }
 ```
 
@@ -411,6 +406,29 @@ type RequestErrorAction = { kind: 'retry' } | undefined
 type SessionStartSource = 'startup' | 'resume' | 'clear' | 'compact'
 ```
 
+## External turn execution
+
+The initial accepted input includes its bound prompt assembly and model selection. An engine handling the turn returns its ending. A listener that delegates through the waterfall keeps the standard loop. The [Agent API](../../packages/core/agent/README.md#intercept-or-observe-work-in-flight) describes ownership and recovery.
+
+```ts type-equiv
+/** Input admitted through the Host inbox, prompt assembly and pre-step policy. */
+type TurnInput =
+  | { kind: 'reject' }
+  | {
+    kind: 'enter'
+    messages: UserMessage[]
+    assembly: PromptAssembly
+    selection: Readonly<ModelSelection>
+    toolStep: ToolStep
+    startsRequestSeries?: true
+  }
+```
+
+```ts type-equiv
+/** A delegated engine's completed turn; undefined delegates to the standard loop. */
+type TurnExecutionResult = { reason: TurnEndReason } | undefined
+```
+
 ## Sessions
 
 A `Session` is an **append-only log** of typed `SessionEvent`s — the single source of truth. The LLM message history is *derived* from the log (`deriveMessages()`), not stored separately. Every entry carries a monotonic `seq`, a `time`, and a `type`-discriminated `data` payload; surface variants may also list cited earlier events in `sourceEventSeqs` and carry a `surfaceOp`.
@@ -495,6 +513,8 @@ interface TurnBoundaryProjection {
   readonly lastStepBoundary: { readonly kind: 'start' | 'end'; readonly seq: SessionSeq } | null
   /** Turn number of the latest `turn/start`; 0 before the first turn. */
   readonly lastTurn: number
+  /** Required owner of the open external turn, or null for an ordinary or closed turn. */
+  readonly externalOwner: (ExternalTurnOwnership & { readonly seq: SessionSeq }) | null
 }
 ```
 
@@ -952,6 +972,31 @@ A step or turn errored. The machine reports a failure here even when the error h
 Types: [Scoped](scope.md)
 
 Source: [`packages/core/agent/src/runtime-types.ts`](../../packages/core/agent/src/runtime-types.ts)
+
+<a id="agentexecute-turn--waterfall"></a>
+
+#### `agent/execute-turn` — waterfall
+
+Execute the whole admitted turn instead of the standard model/tool loop. Calling next() preserves the default loop exactly. A handled external turn skips ordinary model preparation, step dispatch and turn-stopping listeners.
+
+```ts cordis-catalog
+/**
+ * Execute the whole admitted turn instead of the standard model/tool loop.
+ * Calling next() preserves the default loop exactly. A handled external turn
+ * skips ordinary model preparation, step dispatch and turn-stopping listeners.
+ * @param payload.agent - Agent whose lifecycle contains the execution.
+ * @param payload.input - initial admitted input and assembled prompt/tools.
+ * @param payload.turn - open Host turn number.
+ * @param payload.signal - cancellation signal; an engine must quiesce before returning.
+ * @param payload.prepareInput - claim next-step input through assembly and pre-step policy.
+ * @mode waterfall
+ */
+'agent/execute-turn'( this: Scoped<import('@deepseek-ai/dsh-agent').Agent>, payload: { agent: import('@deepseek-ai/dsh-agent').Agent input: Extract<TurnInput, { kind: 'enter' }> turn: number signal: AbortSignal prepareInput: (step: number) => Promise<TurnInput> }, next: () => Promise<TurnExecutionResult>, ): Promise<TurnExecutionResult>
+```
+
+Types: [Scoped](scope.md)
+
+Source: [`packages/core/agent-loop/src/external-turn.ts`](../../packages/core/agent-loop/src/external-turn.ts)
 
 <a id="agentinboxclaimed--emit"></a>
 

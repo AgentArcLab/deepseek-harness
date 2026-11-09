@@ -30,6 +30,7 @@ export { deriveEventMessage, isAppendSurfaceEvent, isReplacementSurfaceEvent, is
 export { KNOWN_SESSION_EVENT_TYPES, MESSAGE_PROJECTION_EVENT_TYPES } from './known-event-types.ts'
 export { buildSessionHeader, checkSessionLog, needsInheritedSeedMarker } from './validation.ts'
 export type { CheckSessionLogResult, SessionSeedMode, SurfaceTransitionValidator } from './validation.ts'
+export { ExternalTurnOwnershipError, parseExternalTurnOwnership, openExternalTurn } from './external-turn.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {

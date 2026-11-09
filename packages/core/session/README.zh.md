@@ -195,6 +195,8 @@ surface 事件（`system/message`、`developer/message`、`user/message`、`assi
 
 ### 共享恢复逻辑
 
+`turn/owner` 记录开放轮次的外部引擎和序列化准入信息。该事件为必需事件，绝不能标记为 ignorable：跳过所有权可能使另一引擎重放副作用。`openExternalTurn()` 校验所属轮次并拒绝冲突的所有者。`interruptedTurnClosers(events, { preserveExternalTurn: true })` 为显式引擎恢复保留已拥有所有者的尾部；普通中断轮次维持现有修复行为。不认识该事件的读取方在解释日志前拒绝读取，不会静默关闭或重放轮次。
+
 `ToolCallRecovery` 从已提交事件中跟踪尚无结果的请求，不保留事件历史。AgentLoop 观察实时步骤；崩溃恢复与 fork 种子构造通过 `openTurnClosers` 回放各自的前缀。实时失败与崩溃恢复默认使用中断结果文案；fork 构造传入 fork 原因，以选择其专用的重试指引。调用方在关闭步骤之前追加恢复结果（[参考](../agent-loop/README.zh.md)）。
 
 </details>

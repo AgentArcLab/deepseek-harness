@@ -1,0 +1,16 @@
+{
+  "formatVersion": 2,
+  "roots": [
+    {"key":"event:turn/owner","kind":"event","event":"turn/owner","surface":false,"digest":"6c18d530ae7cba12956444baaa0ba50a2ab08d9d69dd38725415eeee7bb19472"}
+  ],
+  "types": [],
+  "nodes": {
+    "0657d3ca5ac4e7bf": {"kind":"primitive","type":"number"},
+    "3995e8372e5a2f77": {"kind":"literal","value":"dsh.external-turn/v1"},
+    "4cd48f3e5108bd6e": {"kind":"primitive","type":"string"},
+    "6c18d530ae7cba12": {"kind":"object","properties":[{"name":"data","type":"a759d0e048bee7b0","optional":false},{"name":"ignorable","type":"dacf3d5f3e4ff619","optional":true},{"name":"seq","type":"0657d3ca5ac4e7bf","optional":false},{"name":"time","type":"0657d3ca5ac4e7bf","optional":false},{"name":"type","type":"99c13013a45216ff","optional":false}],"indices":[]},
+    "99c13013a45216ff": {"kind":"literal","value":"turn/owner"},
+    "a759d0e048bee7b0": {"kind":"object","properties":[{"name":"binding","type":"4cd48f3e5108bd6e","optional":false},{"name":"contract","type":"3995e8372e5a2f77","optional":false},{"name":"engine","type":"4cd48f3e5108bd6e","optional":false},{"name":"turn","type":"0657d3ca5ac4e7bf","optional":false}],"indices":[]},
+    "dacf3d5f3e4ff619": {"kind":"literal","value":true}
+  }
+}
