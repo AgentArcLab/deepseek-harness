@@ -16,7 +16,7 @@ import { TOOL_ABORTED_BEFORE_DISPATCH } from './contracts.ts'
 import type { ToolBatchInput, ToolBatchResult, ToolCallResult } from './registry.ts'
 import { createToolResultMessage, type ToolCallBlock } from '@deepseek-ai/dsh-llm'
 import type { SessionSeq, UserMessage } from '@deepseek-ai/dsh-session'
-import type { ToolExecutionInput, ToolExecutionMode, ToolExecutionResult, ToolRunContext } from './contracts.ts'
+import type { ToolCallerOptions, ToolExecutionInput, ToolExecutionMode, ToolExecutionResult, ToolRunContext } from './contracts.ts'
 import type { ScheduledToolDispatch, ToolExecutionPipeline } from './pipeline.ts'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 
@@ -28,6 +28,8 @@ interface PlannedCall {
   block: ToolCallBlock
   exec: ToolExecutionInput
 }
+
+const numericJson = JSON as typeof JSON & { rawJSON?: (token: string) => unknown }
 
 /** Settled dispatch awaiting model-order finalization. */
 type Slot = ScheduledToolDispatch & { exec: ToolRunContext }
@@ -58,13 +60,17 @@ export async function executeToolBatch(input: ToolBatchInput, pipeline: ToolExec
   }
   const settlement = new BatchSettlement(input)
   try {
+    const { argumentEncoding, resultRetention, preflightDefer } = input.callerOptions ?? {}
     // Inputs are distinct because tools/execute wrappers may replace `exec.signal`.
     const planned: PlannedCall[] = toolCalls.map(block => ({
       block,
       exec: {
         callId: block.id,
         name: block.name,
-        arguments: parseArguments(block.arguments),
+        arguments: parseArguments(block.arguments, argumentEncoding),
+        ...argumentEncoding !== undefined ? { argumentEncoding } : {},
+        ...resultRetention !== undefined ? { resultRetention } : {},
+        ...preflightDefer !== undefined ? { preflightDefer } : {},
         ...agent === undefined ? {} : { agent },
         ...toolStep === undefined ? {} : { toolStep },
         signal,
@@ -96,10 +102,20 @@ export async function executeToolBatch(input: ToolBatchInput, pipeline: ToolExec
 }
 
 /** Parse model arguments, preserving invalid JSON as text and mapping empty input to `{}`. */
-function parseArguments(raw: string): unknown {
+function parseArguments(raw: string, argumentEncoding?: ToolCallerOptions['argumentEncoding']): unknown {
   try {
+    if (raw && argumentEncoding === 'dsh.raw-json-number/v1') {
+      return JSON.parse(raw, (_key: string, value: unknown, context?: { source?: string }) => {
+        if (typeof value !== 'number' || Number.isFinite(value) && !Object.is(value, -0)
+          && (!Number.isInteger(value) || Number.isSafeInteger(value))) return value
+        if (typeof context?.source !== 'string' || typeof numericJson.rawJSON !== 'function')
+          throw new TypeError('Exact JSON number source is unavailable')
+        return numericJson.rawJSON(context.source)
+      })
+    }
     return raw ? JSON.parse(raw) : {}
-  } catch (_error: unknown) {
+  } catch (error: unknown) {
+    if (argumentEncoding !== undefined) throw error
     // Preserve malformed model input for tool-owned argument diagnostics.
     return raw
   }
@@ -142,8 +158,9 @@ async function runGroup(
       if (slot === undefined) break
       const call = group[committed]
       const result = await pipeline.complete(slot.exec, slot)
+      const pendingControl = !result.isError && pipeline.wasPreflightDeferred(slot.exec)
       // oxlint-disable-next-line typescript/no-non-null-assertion -- bounded index
-      settlement.commit(call!.block, result, callSeqs[committed])
+      settlement.commit(call!.block, result, callSeqs[committed], pendingControl)
       concluded ||= result.concludesTurn === true
       committed++
     }
@@ -249,8 +266,8 @@ class BatchSettlement {
     }).seq
   }
 
-  commit(block: ToolCallBlock, result: ToolExecutionResult, callSeq: SessionSeq | undefined): void {
-    if (this.input.log !== undefined) {
+  commit(block: ToolCallBlock, result: ToolExecutionResult, callSeq: SessionSeq | undefined, pendingControl = false): void {
+    if (this.input.log !== undefined && !pendingControl && result.preflightDeferred === undefined) {
       const { agent, log: { turn, step } } = this.input
       // oxlint-disable-next-line typescript/no-non-null-assertion -- ToolBatchInput requires agent whenever log is provided
       agent!.session.append('tool/result', {

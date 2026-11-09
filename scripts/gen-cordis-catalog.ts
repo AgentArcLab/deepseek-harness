@@ -351,6 +351,8 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   AutomationCandidate: 'schedule.md',
   AuthenticationProvider: '../../packages/client/connection/README.md#browser-authentication-and-request-trust',
   PeerId: 'typert.md',
+  TurnInput: 'core.md',
+  TurnExecutionResult: 'core.md',
   Principal: 'typert.md',
   PrincipalMap: 'typert.md',
   RemoteAccessResource: 'typert.md',

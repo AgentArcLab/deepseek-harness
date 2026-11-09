@@ -293,6 +293,15 @@ export interface RequestContext {
  */
 export type RequestHeaderReason = 'initial' | 'resume' | 'change' | 'series'
 
+/** Durable delegation of an open turn to an external execution engine. */
+export interface ExternalTurnOwnership {
+  readonly contract: 'dsh.external-turn/v1'
+  readonly turn: number
+  readonly engine: string
+  /** Engine-owned serialized recovery admission, without credentials or live handles. */
+  readonly binding: string
+}
+
 /**
  * The merge-extensible, append-only source of truth for an agent interaction.
  * Message history is derived from this log. Every event is lossless JSON and
@@ -307,6 +316,8 @@ export interface SessionEventMap {
    * records the messages entering the step.
    */
   'turn/start': { turn: number }
+  /** Required-on-read execution ownership; older readers must refuse this event. */
+  'turn/owner': ExternalTurnOwnership
   /**
    * Closes turn `turn` with the {@link TurnEndReason} that ended it. A turn
    * with no entered step has no `step/start` or `step/end`. The loop does not await a

@@ -170,12 +170,18 @@ export interface ToolResult {
 /** Opaque call identity that permits correlation without exposing mutable execution state. */
 export type ToolExecutionToken = symbol & { readonly [toolExecutionTokenBrand]: true }
 
-/**
- * Parsed input to the shared invocation pipeline. The pipeline
- * adds its own token to form a {@link ToolExecution};
- * callers do not choose that token.
- */
-export interface ToolExecutionInput {
+/** Options negotiated by a trusted execution owner, outside model arguments. */
+export interface ToolCallerOptions {
+  /** Preserve intrinsic numeric JSON tokens in execution-local arguments. */
+  readonly argumentEncoding?: 'dsh.raw-json-number/v1'
+  /** The caller retains full results after all authorization and post-policy. */
+  readonly resultRetention?: 'caller/v1'
+  /** Permit a policy to yield without entering guards, wrappers, or the body. */
+  readonly preflightDefer?: 'dsh.tool-preflight-defer/v1' | 'dsh.tool-preflight-defer/v2'
+}
+
+/** Parsed invocation; the pipeline adds its own opaque execution token. */
+export interface ToolExecutionInput extends ToolCallerOptions {
   readonly callId: ToolCallId
   /**
    * Root model-requested call owning this execution tree. Callers omit it for
@@ -356,6 +362,9 @@ export interface ToolExecutionSuccess {
   readonly isError: false
   /** Execution-local canonical value; deliberately omitted from durable events. */
   readonly value: JsonValue
+  /** Negotiated pre-dispatch control data; not a tool execution result. */
+  readonly preflightDeferred?: 'dsh.tool-preflight-defer/v2'
+  readonly preflightRejected?: never
   readonly content: ContentBlock[]
   readonly error?: never
   readonly meta?: JsonValue
@@ -369,6 +378,9 @@ export interface ToolExecutionFailure {
   readonly isError: true
   readonly error: ToolFailure
   readonly value?: never
+  readonly preflightDeferred?: never
+  /** Pipeline-owned evidence that neither around-dispatch nor the body was entered. */
+  readonly preflightRejected?: 'dsh.tool-preflight-defer/v2'
   readonly content: ContentBlock[]
   readonly meta?: JsonValue
   readonly additionalContexts?: UserMessage[]
@@ -379,7 +391,8 @@ export interface ToolExecutionFailure {
 export type ToolExecutionResult = ToolExecutionSuccess | ToolExecutionFailure
 
 /**
- * Pre-dispatch decision. `allow` runs the call; `deny` materializes its
+ * Pre-dispatch decision. Negotiated `defer` yields control without execution.
+ * `allow` runs the call; `deny` materializes its
  * model-facing reason and optional structured error identity; `cancel` selects
  * the canonical cancellation result without presenting a policy denial; `ask`
  * runs only after an approval service returns `allowed-once` and otherwise
@@ -391,6 +404,7 @@ export type PreToolDecision =
   | { kind: 'allow' }
   | { kind: 'deny'; reason: string; info?: ToolErrorInfo }
   | { kind: 'cancel' }
+  | { kind: 'defer'; value: JsonValue }
   | { kind: 'ask'; reason?: string; displayReason?: { readonly en: string; readonly [locale: string]: string } }
 
 /**

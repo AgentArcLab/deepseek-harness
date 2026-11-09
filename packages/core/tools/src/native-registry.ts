@@ -10,6 +10,7 @@ import { ToolEntries } from './entries.ts'
  * offers every registration its scope sees.
  */
 export class NativeToolRegistry implements ToolRegistry {
+  readonly callerOptionsContract = 'dsh.tool-batch-caller-options/v1' as const
   private readonly entries: ToolEntries
 
   /** @param label - registry name used in duplicate and cycle diagnostics. */

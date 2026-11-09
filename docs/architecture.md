@@ -149,7 +149,9 @@ Seams are why one provider swap changes the whole product. Filesystem and subpro
 
 ## Where new behavior goes
 
-New behavior attaches to a documented extension point. Changing the loop itself updates this map.
+[External turns](../packages/core/agent-loop/README.md#turn-and-step-flow) delegate execution; the loop retains admission and settlement.
+
+New behavior attaches to documented extension points; loop changes update this map.
 
 | Goal | Mechanism |
 |---|---|

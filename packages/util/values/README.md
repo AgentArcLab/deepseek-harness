@@ -28,6 +28,8 @@ Callers can validate lossless JSON, read streamed arguments, detach a JSON snaps
 
 Use `isJsonValue()` for a predicate and `snapshotJsonValue()` when the caller also needs a detached copy. Both accept only lossless JSON roots: `null`, booleans, finite numbers other than negative zero, strings, dense intrinsic arrays, and plain or null-prototype records with enumerable string keys. Cycles, sparse arrays, symbol or non-enumerable own properties, functions, and class instances are rejected.
 
+`snapshotRawNumberJsonValue()` is an execution-local codec for negotiated numeric arguments. It retains intrinsic `JSON.rawJSON()` numeric tokens while detaching surrounding arrays and records. Nonnumeric raw tokens and nonfinite decimal tokens fail validation. Ordinary snapshots and persistence continue to reject raw tokens; a record containing a `rawJSON` string does not acquire numeric authority.
+
 ```ts
 import { isJsonValue, snapshotJsonValue, type JsonValue } from '@deepseek-ai/dsh-util-values'
 

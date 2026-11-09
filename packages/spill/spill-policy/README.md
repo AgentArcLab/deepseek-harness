@@ -60,6 +60,8 @@ The notice also reports omitted image counts. A notice-only result is allowed wh
 
 The policy accepts text/image sequences. Results within budget, `read`, blocked decisions, value replacements, and other block types pass through. Text-only nested results are bounded only in their log copies. Provider or tool limits applied before this policy cannot be recovered here.
 
+An execution with negotiated `resultRetention: 'caller/v1'` keeps its complete post-policy content for caller-owned budgeting and artifact retrieval. This skips only spill retention; denial, redaction, and other post-execute decisions remain authoritative.
+
 ### Best-effort failure behavior
 
 A missing owner or spill backend, failed storage, missing route image pricing, or unavailable execution-world image path logs a warning and keeps the original content. The policy never substitutes an unreadable path for an image.

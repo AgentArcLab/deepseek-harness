@@ -230,6 +230,14 @@ const SDK_ASSERTIONS: Readonly<Record<string, SdkAssertions>> = {
   'dynamic-tool-updates': {
     expectedFinalResponse: 'DONE',
   },
+  'external-turn': {
+    expectedFinalResponse: 'External SDK turn completed.',
+    patches: [fileURLToPath(new URL('./external-turn/runtime.cordis.yml', import.meta.url))],
+  },
+  'external-turn': {
+    expectedFinalResponse: 'External SDK turn completed.',
+    patches: [fileURLToPath(new URL('./external-turn/runtime.cordis.yml', import.meta.url))],
+  },
   'mcp-manager': {
     expectedFinalResponse: 'MCP_MANAGER_OK',
     mcpDemo: { oauthCredentialKeys: ['mcp-client/linear'], calls: ['ping', 'ping'] },

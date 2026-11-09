@@ -40,6 +40,7 @@ export { deriveEventMessage, foldSurface, isAppendSurfaceEvent, isReplacementSur
 export { canonicalHeader, foldRequestHeader, headerEquals } from './request-header.ts'
 export { KNOWN_SESSION_EVENT_TYPES } from './known-event-types.ts'
 export { buildSessionHeader, needsInheritedSeedMarker, validateSessionLog } from './validation.ts'
+export { ExternalTurnOwnershipError, parseExternalTurnOwnership, openExternalTurn } from './external-turn.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {

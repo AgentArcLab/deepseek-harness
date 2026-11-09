@@ -497,6 +497,7 @@ export function createRunCodeTransport(
             arguments: normalized.dispatched,
             ...exec.agent ? { agent: exec.agent } : {},
             ...exec.toolStep !== undefined ? { toolStep: exec.toolStep } : {},
+            ...exec.resultRetention !== undefined ? { resultRetention: exec.resultRetention } : {},
             parent: exec.token,
             signal: runController.signal,
           }

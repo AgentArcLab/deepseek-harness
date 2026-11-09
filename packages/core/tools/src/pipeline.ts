@@ -6,7 +6,7 @@ import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import type { UserMessage } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-user-approval'
-import { assertNever, deepFreeze, snapshotJsonValue, type JsonValue } from '@deepseek-ai/dsh-util-values'
+import { assertNever, deepFreeze, snapshotJsonValue, snapshotRawNumberJsonValue, type JsonValue } from '@deepseek-ai/dsh-util-values'
 import { TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH, ToolCompositionError, ToolNotFoundError, ToolOutputError } from './contracts.ts'
 import { APPROVAL_CANCELLED, APPROVAL_ERROR_NAME, APPROVAL_REJECTED, APPROVAL_UNAVAILABLE, type ApprovalErrorCode } from './error-codes.ts'
 import { validateJsonSchemaValue } from './json-schema.ts'
@@ -69,6 +69,7 @@ interface ToolAskResolution {
 
 /** Caller cancellation and dispatch state kept outside the around-wrapper view. */
 interface ToolCancellationState {
+  stage: 'preflight' | 'dispatch'
   readonly callerSignal: AbortSignal
   bodyInvoked: boolean
 }
@@ -146,11 +147,15 @@ export class ToolExecutionPipeline {
   /** Context deferred by a running tool body, keyed by its scheduler-owned execution. */
   private deferredContexts = new WeakMap<ToolRunContext, UserMessage[]>()
 
+  /** Executions whose accepted preflight decision yielded control instead of running a body. */
+  private preflightDefers = new WeakSet<ToolRunContext>()
+
   /** Executions whose tool body declared the current turn complete. */
   private concludingExecutions = new WeakSet<ToolExecution>()
 
   /** Original caller cancellation, kept outside the wrapper-mutable execution object. */
   private cancellationStates = new WeakMap<ToolRunContext, ToolCancellationState>()
+
 
   /** Definition-owned final content transform snapshotted before policy begins. */
   private contentFinalizers = new WeakMap<ToolRunContext, ToolDefinition['finalizeContent']>()
@@ -186,6 +191,7 @@ export class ToolExecutionPipeline {
     const name = exec.name
     const agent = exec.agent
     const parent = exec.parent
+    const { argumentEncoding, resultRetention, preflightDefer } = exec
     const signal = exec.signal
     // Refused calls settle before policy; other unknown tools run policy and fail at dispatch.
     // A lookup that throws, such as on an ambiguity that appears during a step, fails only this call, before policy.
@@ -209,6 +215,9 @@ export class ToolExecutionPipeline {
       rootCallId,
       name,
       signal,
+      ...argumentEncoding !== undefined ? { argumentEncoding } : {},
+      ...resultRetention !== undefined ? { resultRetention } : {},
+      ...preflightDefer !== undefined ? { preflightDefer } : {},
       ...agent !== undefined ? { agent } : {},
       ...exec.toolStep !== undefined ? { toolStep: exec.toolStep } : {},
       ...visible !== undefined ? { definition: visible } : {},
@@ -225,7 +234,14 @@ export class ToolExecutionPipeline {
     const capturedFinalizer = visible?.finalizeContent?.bind(visible)
     const capturedProjector = visible?.projectContent?.bind(visible)
     try {
-      const detached = snapshotJsonValue(exec.arguments)
+      // oxlint-disable-next-line typescript/no-unnecessary-condition -- JavaScript plugin callers also negotiate these options.
+      if (argumentEncoding !== undefined && argumentEncoding !== 'dsh.raw-json-number/v1') throw new TypeError('unsupported tool argument encoding')
+      // oxlint-disable-next-line typescript/no-unnecessary-condition -- JavaScript plugin callers also negotiate these options.
+      if (resultRetention !== undefined && resultRetention !== 'caller/v1') throw new TypeError('unsupported tool result retention')
+      // oxlint-disable-next-line typescript/no-unnecessary-condition -- JavaScript plugin callers also negotiate these options.
+      if (preflightDefer !== undefined && preflightDefer !== 'dsh.tool-preflight-defer/v1' && preflightDefer !== 'dsh.tool-preflight-defer/v2')
+        throw new TypeError('unsupported tool preflight defer contract')
+      const detached = argumentEncoding === 'dsh.raw-json-number/v1' ? snapshotRawNumberJsonValue(exec.arguments) : snapshotJsonValue(exec.arguments)
       if (detached === undefined) {
         throw new TypeError('tool execution arguments must be losslessly JSON-serializable')
       }
@@ -233,6 +249,7 @@ export class ToolExecutionPipeline {
       this.deferredContexts.set(execution, deferredContexts)
       this.contentFinalizers.set(execution, capturedFinalizer)
       this.cancellationStates.set(execution, {
+        stage: 'preflight',
         callerSignal: signal,
         bodyInvoked: false,
       })
@@ -280,6 +297,25 @@ export class ToolExecutionPipeline {
       }
       if (decision.kind === 'cancel') {
         return { kind: 'post-result', exec, result: toolAbortedBeforeDispatchResult() }
+      }
+      if (decision.kind === 'defer') {
+        if (this.callerCancelled(exec)) return { kind: 'post-result', exec, result: toolAbortedBeforeDispatchResult() }
+        const definition = this.capturedDefinition(exec)
+        if (exec.preflightDefer === undefined) {
+          return { kind: 'post-result', exec, result: toolErrorResult(new Error('Tool preflight deferral was not negotiated')) }
+        }
+        this.preflightDefers.add(exec)
+        if (exec.preflightDefer === 'dsh.tool-preflight-defer/v2') {
+          this.contentProjectors.delete(exec)
+          this.contentFinalizers.delete(exec)
+          const control = deepFreeze(snapshotToolValue(exec.name, decision.value))
+          return { kind: 'post-result', exec, result: this.markCanonical(exec, {
+            // v2 is control only: it never becomes a pending value in PTC guest code.
+            isError: false, value: null, preflightDeferred: 'dsh.tool-preflight-defer/v2',
+            content: [{ type: 'text', text: JSON.stringify(control) }],
+          }) }
+        }
+        return { kind: 'post-result', exec, result: this.createSuccessResult(exec, definition, decision.value) }
       }
       const denial = decision.kind === 'allow' ? this.tools.checkGuards(exec) : decision
       if (denial !== undefined) {
@@ -345,6 +381,14 @@ export class ToolExecutionPipeline {
     exec.signal = signal
     try {
       const tool = this.capturedDefinition(exec)
+      const denial = this.tools.checkDispatchGuards(exec)
+      if (denial !== undefined) {
+        return {
+          content: [{ type: 'text', text: `Error: ${denial.reason}` }],
+          isError: true,
+          error: { message: denial.reason, ...denial.info === undefined ? {} : { info: denial.info } },
+        }
+      }
       state.bodyInvoked = true
       const returned = await tool.execute(exec.arguments, exec)
       const result = this.createSuccessResult(exec, tool, returned)
@@ -374,6 +418,9 @@ export class ToolExecutionPipeline {
    */
   async dispatch(exec: ToolRunContext): Promise<ScheduledToolDispatch> {
     try {
+      const state = this.cancellationStates.get(exec)
+      if (state === undefined) throw new Error('tool registry scheduler invariant violated: unprepared execution')
+      state.stage = 'dispatch'
       const mutableExec = exec as MutableToolRunContext
       const carrier = scopeTarget(this.tools, exec.agent)
       const result = await this.ctx.waterfall(
@@ -411,6 +458,15 @@ export class ToolExecutionPipeline {
     if (state === undefined) throw new Error('tool registry scheduler invariant violated: missing cancellation state')
     if (!isAborted(state.callerSignal) || !isUnclassifiedCancellation(error, state.callerSignal)) return toolErrorResult(error)
     return toolErrorResult(error, { name: 'AbortError', code: state.bodyInvoked ? TOOL_ABORTED : TOOL_ABORTED_BEFORE_DISPATCH })
+  }
+
+  /**
+   * Whether this execution yielded pending preflight control instead of entering its body.
+   * @param exec - execution returned by this pipeline's prepare stage.
+   * @returns true only after an allowed defer decision, including one later rejected by post-policy.
+   */
+  wasPreflightDeferred(exec: ToolRunContext): boolean {
+    return this.preflightDefers.has(exec)
   }
 
   /**
@@ -473,7 +529,21 @@ export class ToolExecutionPipeline {
     } catch (error: unknown) {
       finalResult = this.materializeFinalResult(toolErrorResult(error))
     }
-    this.notifyResult(exec, finalResult)
+    if (finalResult.isError) {
+      const { preflightRejected: _untrustedMarker, ...failure } = finalResult
+      finalResult = this.materializeFinalResult({ ...failure,
+        ...exec.preflightDefer === 'dsh.tool-preflight-defer/v2' && this.cancellationStates.get(exec)?.stage === 'preflight'
+          ? { preflightRejected: 'dsh.tool-preflight-defer/v2' as const } : {},
+      })
+    } else {
+      const { preflightDeferred: _untrustedMarker, ...success } = finalResult
+      finalResult = this.materializeFinalResult({ ...success,
+        ...exec.preflightDefer === 'dsh.tool-preflight-defer/v2' && this.wasPreflightDeferred(exec)
+          ? { preflightDeferred: 'dsh.tool-preflight-defer/v2' as const } : {},
+      })
+    }
+    if (finalResult.preflightDeferred === undefined
+      && (finalResult.isError || !this.wasPreflightDeferred(exec))) this.notifyResult(exec, finalResult)
     return finalResult
   }
 
@@ -681,11 +751,14 @@ export class ToolExecutionPipeline {
       ...result.additionalContexts !== undefined ? { additionalContexts: result.additionalContexts } : {},
     }
     if (result.isError) {
-      return materializePresentation({ isError: true as const, error: result.error, ...presentation })
+      return materializePresentation({ isError: true as const, error: result.error, ...presentation,
+        ...result.preflightRejected !== undefined ? { preflightRejected: result.preflightRejected } : {},
+      })
     }
     const detached = materializePresentation({
       isError: false as const,
       ...presentation,
+      ...result.preflightDeferred !== undefined ? { preflightDeferred: result.preflightDeferred } : {},
       ...result.concludesTurn === true ? { concludesTurn: true as const } : {},
     })
     return deepFreeze({ ...detached, value: result.value })

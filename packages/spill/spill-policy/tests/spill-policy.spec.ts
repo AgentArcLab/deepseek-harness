@@ -24,8 +24,7 @@ import SessionStore, { type SessionId } from '@deepseek-ai/dsh-session'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
-import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
-import type { PostToolDecision, ToolExecution, ToolExecutionToken } from '@deepseek-ai/dsh-tools'
+import type { PostToolDecision, ToolBatchInput, ToolDefinition, ToolExecution, ToolExecutionToken } from '@deepseek-ai/dsh-tools'
 import { type SpillLocator, SpillStore } from '@deepseek-ai/dsh-spill'
 import type { SaveTextSpill, SpillRef } from '@deepseek-ai/dsh-spill'
 import * as SpillPolicy from '@deepseek-ai/dsh-spill-policy'
@@ -133,6 +132,25 @@ async function setup(
 function textOf(content: ContentBlock[]): string {
   return content.filter((b): b is Extract<ContentBlock, { type: 'text' }> => b.type === 'text').map(b => b.text).join('')
 }
+
+describe('caller-owned result retention', () => {
+  it('does not spill a negotiated caller result and retains post-policy authority', async () => {
+    const { ctx, spill } = await setup({ maxInlineTokens: 64 })
+    const body = 'FULL-RESULT'.repeat(300)
+    ctx.tools.register(textTool('owned-output', body))
+    try {
+      const result = await executeToolFixture(ctx, { ...exec('owned-output'), resultRetention: 'caller/v1' })
+      expect(result.isError).toBe(false)
+      expect(textOf(result.content)).toBe(body)
+      expect(spill?.saves).toHaveLength(0)
+      ctx.on('tools/post-execute', async () => ({ kind: 'block', feedback: [{ type: 'text', text: 'denied' }] }))
+      const denied = await executeToolFixture(ctx, { ...exec('owned-output'), resultRetention: 'caller/v1' })
+      expect(denied.isError).toBe(true)
+      expect(textOf(denied.content)).toBe('denied')
+      expect(spill?.saves).toHaveLength(0)
+    } finally { await ctx.fiber.dispose() }
+  })
+})
 
 describe('disabled mode', () => {
   it('registers no post-execute listener when maxInlineTokens is omitted', async () => {
@@ -280,7 +298,13 @@ describe('read skip', () => {
 
 describe.each(PTC_MODES)('the durable dispatch-log arm ($mode)', (mode) => {
   /** Boot code mode + the policy + the Node runtime; run one program via the real bridge. */
-  async function runCodeWith(program: string, maxInlineTokens: number, extraTools: ToolDefinition[] = []) {
+  async function runCodeWith(
+    program: string,
+    maxInlineTokens: number,
+    extraTools: ToolDefinition[] = [],
+    callerOptions?: ToolBatchInput['callerOptions'],
+    beforeRun?: (ctx: Context) => void,
+  ) {
     const ctx = new Context()
     await ctx.plugin(SessionProjections)
     await ctx.plugin(SystemPrompt)
@@ -294,13 +318,19 @@ describe.each(PTC_MODES)('the durable dispatch-log arm ($mode)', (mode) => {
     ctx.tools.register(textTool('huge_read', 'H'.repeat(2_000)))
     ctx.tools.register(textTool('small_read', 'tiny'))
     for (const tool of extraTools) ctx.tools.register(tool)
-    const result = await executeModelToolFixture(ctx, {
+    beforeRun?.(ctx)
+    const input = {
       signal: testToolSignal,
       callId: brandString<ToolCallId>('parent-1'),
       name: 'run_code',
       arguments: { code: program, description: 'Drive dispatch-log spilling' },
       agent: agent as never,
-    })
+    }
+    const result = callerOptions === undefined ? await executeModelToolFixture(ctx, input)
+      : (await ctx.tools.execute({
+        calls: [{ type: 'tool-call', id: input.callId, name: input.name, arguments: JSON.stringify(input.arguments) }],
+        signal: input.signal, agent: input.agent, callerOptions,
+      })).results[0]!.result
     return { ctx, result, events, spill: ctx.spillStore as StubStore }
   }
 
@@ -325,6 +355,40 @@ describe.each(PTC_MODES)('the durable dispatch-log arm ($mode)', (mode) => {
       source: { kind: 'tool', toolName: 'huge_read', callId: 'parent-1:ptc:1', label: 'dispatch' },
     })
     expect(save?.content).toBe('H'.repeat(2_000))
+  })
+
+  it('keeps caller-owned nested results inline through post-policy and dispatch logging', async () => {
+    const policy: [string, unknown][] = []
+    const { result, events, spill } = await runCodeWith(
+      'const blocks = await tools.huge_read({});\ninspect(blocks[0].text.length)', 200, [],
+      { resultRetention: 'caller/v1' },
+      (ctx) => { ctx.on('tools/post-execute', async (exec, _result, next) => {
+        policy.push([exec.name, exec.resultRetention])
+        return next()
+      }) },
+    )
+    expect(result.isError).toBe(false)
+    expect(policy).toEqual(expect.arrayContaining([
+      ['huge_read', 'caller/v1'], ['run_code', 'caller/v1'],
+    ]))
+    const settle = events.find(event => event.type === 'tool/ptc-dispatch')
+    expect((settle!.data as { content: unknown }).content).toEqual([{ type: 'text', text: 'H'.repeat(2_000) }])
+    expect(spill.saves).toHaveLength(0)
+  })
+
+  it('keeps negotiated v2 preflight control out of PTC guest execution', async () => {
+    const { result, events, spill } = await runCodeWith(
+      'inspect((await tools.small_read({})).pending)', 200, [],
+      { preflightDefer: 'dsh.tool-preflight-defer/v2' },
+      (ctx) => { ctx.on('tools/pre-execute', async exec => exec.name === 'run_code'
+        ? { kind: 'defer', value: { pending: 'control-only' } }
+        : { kind: 'allow' }) },
+    )
+    expect(result).toMatchObject({
+      isError: false, value: null, preflightDeferred: 'dsh.tool-preflight-defer/v2',
+    })
+    expect(events.filter(event => event.type.startsWith('tool/ptc-dispatch'))).toEqual([])
+    expect(spill.saves).toHaveLength(0)
   })
 
   it('leaves a non-text sub-result log unchanged (flatten declines)', async () => {

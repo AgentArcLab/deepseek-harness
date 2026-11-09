@@ -137,6 +137,8 @@ Every append uses the shared iterative `snapshotJsonValue()` pass, which reads, 
 
 ### Shared recovery
 
+`turn/owner` records the external engine and serialized admission for an open turn. It is required, never ignorable: skipping ownership could replay effects through another engine. `openExternalTurn()` validates the enclosing turn and rejects conflicting owners. `interruptedTurnClosers(events, { preserveExternalTurn: true })` preserves an owned tail for explicit engine recovery; ordinary interrupted turns retain their existing repair behavior. Readers without this event refuse the log before interpretation rather than silently closing or replaying the turn.
+
 `ToolCallRecovery` tracks unanswered requests from committed events without retaining event history. AgentLoop observes live steps; crash recovery and fork-seed construction replay their prefixes through `openTurnClosers`. Live failures and crash recovery use interrupted-result wording by default; fork construction passes the fork cause to select its distinct retry guidance. The caller appends recovery results before closing the step ([reference](../agent-loop/README.md)).
 
 ### Derived history

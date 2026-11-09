@@ -10,6 +10,7 @@ import type { MessageId, ToolCallId, ToolResultMessage } from '@deepseek-ai/dsh-
 import { deepFreeze } from '@deepseek-ai/dsh-util-values'
 import { SessionSeq } from './types.ts'
 import type { SessionEvent, SessionSeq as SessionSeqType } from './types.ts'
+import { openExternalTurn } from './external-turn.ts'
 
 /** Recovery code for an assistant tool request that never reached a recorded call start. */
 export const TOOL_NOT_STARTED = 'TOOL_NOT_STARTED'
@@ -204,8 +205,10 @@ export class ToolCallRecovery {
  * `./fork.ts`.
  *
  * @param events - the persisted log to scan, possibly ending inside an open turn.
+ * @param options - preserve a delegated open turn for its explicit engine recovery; fork callers retain ordinary closers.
  * @returns the synthetic `interrupted` closer events to append after `events`; empty when the log is already balanced.
  */
-export function interruptedTurnClosers(events: readonly SessionEvent[]): SessionEvent[] {
+export function interruptedTurnClosers(events: readonly SessionEvent[], options: { preserveExternalTurn?: boolean } = {}): SessionEvent[] {
+  if (options.preserveExternalTurn && openExternalTurn(events)) return []
   return openTurnClosers(events, { kind: 'interrupted' })
 }
