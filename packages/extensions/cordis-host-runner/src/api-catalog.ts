@@ -426,6 +426,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['when no turn is open or either audit event fails before the session append commit point.'],
       },
       {
+        signature: 'async decide( agent: Agent, request: { readonly requestId: ApprovalRequestId; readonly decision: ApprovalDecision }, ): Promise<ApprovalDecisionResult>',
+        description: 'Resolve one live request for the exact Agent that owns it. A Session Controller uses this method after its resource admission; the approval service still owns the pending map and the final audit outcome.',
+        parameters: [{ name: 'agent', description: 'exact Agent whose pending request may be decided.' }, { name: 'request', description: 'service-issued request identity and one-shot external decision.' }],
+        returns: 'acceptance only after the paired decided audit settles, or a stale/unavailable result.',
+      },
+      {
         signature: 'overrideOf(session: Session): ApprovalPolicy | undefined',
         description: 'Read the session override without applying the configured default.',
         parameters: [{ name: 'session', description: 'session whose log supplies the override.' }],
@@ -3864,6 +3870,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'acknowledgement that cancellation was requested.',
       },
       {
+        signature: '@Remote({ name: \'approvalDecision\', resources: { session: request => request.sessionId } }) async approvalDecision(request: SessionApprovalDecisionRequest): Promise<SessionApprovalDecisionValue>',
+        description: 'Submit a decision for one live approval request owned by this Session. The approval service retains request identity, validates that the request is still pending for the resolved Agent, and appends the paired audit outcome before the waiting tool call continues.',
+        parameters: [{ name: 'request', description: 'Session identity, service-issued approval request id, and decision.' }],
+        returns: 'whether the live request accepted the decision, or a stale/unavailable result.',
+        throws: ['RemoteError when the Session cannot be resolved or approval is not composed.'],
+      },
+      {
         signature: '@Remote events(request: SessionPageRequest, signal: AbortSignal): Promise<SessionEventsPage>',
         description: 'Read one cold-safe, message-aligned Session history page.',
         parameters: [{ name: 'request', description: 'durable address, optional fixed cut, backward cursor, and page budget.' }, { name: 'signal', description: 'cancellation for persistence reads.' }],
@@ -6144,6 +6157,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [],
   },
   {
+    name: 'approval/decision',
+    mode: 'waterfall',
+    signature: '\'approval/decision\'( this: Scoped<Agent>, request: { readonly requestId: ApprovalRequestId; readonly decision: ApprovalDecision }, next: () => Promise<ApprovalDecisionResult | undefined>, ): Promise<ApprovalDecisionResult | undefined>',
+    summary: 'Resolve one live request owned by this scoped Agent.',
+    description: 'Resolve one live request owned by this scoped Agent.',
+    parameters: [{ name: 'request', description: 'service-issued request identity and the one-shot external decision.' }],
+  },
+  {
     name: 'approval/request',
     mode: 'waterfall',
     signature: '\'approval/request\'( this: Scoped<Agent>, req: ApprovalRequestEvent, next: () => Promise<ApprovalOutcome>, ): Promise<ApprovalOutcome>',
@@ -7108,6 +7129,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ApiSessionAgentResult = {\n    readonly agent: Agent;\n} | {\n    readonly error: ApiSessionAgentError;\n};',
   },
   {
+    name: 'ApprovalDecisionResult',
+    declaration: 'export type ApprovalDecisionResult = {\n    readonly accepted: true;\n    readonly outcome: ApprovalDecision;\n} | {\n    readonly accepted: false;\n    readonly reason: \'request-stale\' | \'unavailable\';\n};',
+  },
+  {
     name: 'ApprovalOutcome',
     declaration: 'export type ApprovalOutcome = \'allowed-once\' | \'rejected\' | \'cancelled\' | \'unavailable\';',
   },
@@ -7121,7 +7146,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ApprovalRequestEvent',
-    declaration: 'export interface ApprovalRequestEvent {\n    readonly agent: Agent;\n    readonly toolName: string;\n    readonly callId?: ToolCallId;\n    readonly reason?: string;\n    readonly displayReason?: {\n        readonly en: string;\n        readonly [locale: string]: string;\n    };\n    readonly signal?: AbortSignal;\n}',
+    declaration: 'export interface ApprovalRequestEvent {\n    readonly agent: Agent;\n    readonly toolName: string;\n    readonly callId?: ToolCallId;\n    readonly reason?: string;\n    readonly displayReason?: {\n        readonly en: string;\n        readonly [locale: string]: string;\n    };\n    readonly signal?: AbortSignal;\n    readonly requestId?: ApprovalRequestId;\n}',
   },
   {
     name: 'ArchiveSessionOptions',
@@ -10842,6 +10867,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SessionAddress',
     declaration: 'export type SessionAddress = {\n    readonly kind: \'session\';\n    readonly sessionId: SessionId;\n} | {\n    readonly kind: \'subagent\';\n    readonly parentSessionId: SessionId;\n    readonly childSessionId: SessionId;\n    readonly mode: \'one-shot\' | \'continuable\' | \'unknown\';\n};',
+  },
+  {
+    name: 'SessionApprovalDecisionRequest',
+    declaration: 'export interface SessionApprovalDecisionRequest {\n    readonly sessionId: SessionId;\n    readonly requestId: ApprovalRequestId;\n    readonly decision: ApprovalDecision;\n}',
+  },
+  {
+    name: 'SessionApprovalDecisionValue',
+    declaration: 'export type SessionApprovalDecisionValue = ApprovalDecisionResult;',
   },
   {
     name: 'SessionAssistantStreamAttempt',

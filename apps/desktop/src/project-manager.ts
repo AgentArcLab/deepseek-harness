@@ -115,8 +115,8 @@ export class DesktopProjectManager {
   private inspectMigration(): {
     copies: readonly AlignmentLogCopy[]
     outcomes: readonly PluginMigrationOutcome[]
-    bundledVersion?: string
-    loadedVersion?: string
+    bundledVersion: string | undefined
+    loadedVersion: string | undefined
   } {
     const products = readRuntimeProfileBundles(this.runtime.dsh).filter(name => !WEB_PROFILE.bundles.includes(name))
     const history = activationHistory(this.paths.profile)

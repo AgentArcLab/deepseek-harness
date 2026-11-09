@@ -17,6 +17,7 @@ import { Remote, RemoteError, TypertRemoteService, principalOf } from '@deepseek
 import { canonicalClientTimeZone } from '@deepseek-ai/dsh-util-time'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type {} from '@deepseek-ai/dsh-api-remote-access'
+import type {} from '@deepseek-ai/dsh-user-approval'
 import {
   ApiSessionAgentController,
   type ApiSessionAgentResult,
@@ -38,6 +39,8 @@ import type {
   SessionWorkspacePathApplication,
   SessionAttachmentRequest,
   SessionAttachmentValue,
+  SessionApprovalDecisionRequest,
+  SessionApprovalDecisionValue,
   SessionCancelRequest,
   SessionCancelValue,
   SessionControlFrame,
@@ -494,6 +497,30 @@ export class SessionController extends TypertRemoteService {
   @Remote('cancel')
   cancel(request: SessionCancelRequest): SessionCancelValue {
     return this.commands.cancel(request)
+  }
+
+  /**
+   * Submit a decision for one live approval request owned by this Session.
+   * The approval service retains request identity, validates that the request
+   * is still pending for the resolved Agent, and appends the paired audit
+   * outcome before the waiting tool call continues.
+   * @param request - Session identity, service-issued approval request id, and decision.
+   * @returns whether the live request accepted the decision, or a stale/unavailable result.
+   * @throws RemoteError when the Session cannot be resolved or approval is not composed.
+   */
+  @Remote({ name: 'approvalDecision', resources: { session: request => request.sessionId } })
+  async approvalDecision(request: SessionApprovalDecisionRequest): Promise<SessionApprovalDecisionValue> {
+    const found = await this.agents.resolveAgent(request.sessionId)
+    if ('error' in found) throw found.error
+    const approval = this.ctx.get('approval')
+    if (approval === undefined) {
+      throw new RemoteError(
+        'session/approval-unavailable',
+        'approval decision service is not available in this deployment',
+        {},
+      )
+    }
+    return await approval.decide(found.agent, request)
   }
 
   /**

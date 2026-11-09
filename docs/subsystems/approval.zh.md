@@ -132,6 +132,16 @@ setPolicy(agent: Agent, policy: ApprovalPolicy): void
 async request(req: ApprovalRequest): Promise<ApprovalOutcome>
 
 /**
+ * Resolve one live request for the exact Agent that owns it. A Session
+ * Controller uses this method after its resource admission; the approval
+ * service still owns the pending map and the final audit outcome.
+ * @param agent - exact Agent whose pending request may be decided.
+ * @param request - service-issued request identity and one-shot external decision.
+ * @returns acceptance only after the paired decided audit settles, or a stale/unavailable result.
+ */
+async decide( agent: Agent, request: { readonly requestId: ApprovalRequestId; readonly decision: ApprovalDecision }, ): Promise<ApprovalDecisionResult>
+
+/**
  * Read the session override without applying the configured default.
  * @param session - session whose log supplies the override.
  * @returns the last logged policy, or `undefined` without one.
@@ -146,6 +156,24 @@ Source: [`packages/interaction/user-approval/src/index.ts`](../../packages/inter
 <a id="approval-events"></a>
 
 ### `approval/*` events
+
+<a id="approvaldecision--waterfall"></a>
+
+#### `approval/decision` — waterfall
+
+Resolve one live request owned by this scoped Agent.
+
+```ts cordis-catalog
+/** Resolve one live request owned by this scoped Agent.
+ * @mode waterfall
+ * @param request - service-issued request identity and the one-shot external decision.
+ */
+'approval/decision'( this: Scoped<Agent>, request: { readonly requestId: ApprovalRequestId; readonly decision: ApprovalDecision }, next: () => Promise<ApprovalDecisionResult | undefined>, ): Promise<ApprovalDecisionResult | undefined>
+```
+
+Types: [Agent](core.zh.md) · [Scoped](scope.zh.md)
+
+Source: [`packages/interaction/user-approval/src/types.ts`](../../packages/interaction/user-approval/src/types.ts)
 
 <a id="approvalrequest--waterfall"></a>
 

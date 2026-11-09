@@ -9,7 +9,7 @@ import SessionStore, { Session, type SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import ApprovalService, { ApprovalOutcome, ApprovalRequest, setApprovalPolicy } from '@deepseek-ai/dsh-user-approval'
+import ApprovalService, { ApprovalOutcome, ApprovalRequest, ApprovalRequestId, setApprovalPolicy } from '@deepseek-ai/dsh-user-approval'
 
 // Keep the Agent structural while exercising committed events on a real managed Session.
 function fakeAgent(ctx: Context, seed: Array<{ type: 'turn/start' | 'turn/end' | 'user/message' }> = [{ type: 'turn/start' }, { type: 'user/message' }]): { agent: Agent; appended: Array<{ type: string; data: Record<string, unknown> }> } {
@@ -349,6 +349,195 @@ describe('ApprovalService.request', () => {
 
     await fiber.dispose()
     await expect(ctx.approval.request(requestOf(agent))).resolves.toBe('unavailable')
+  })
+})
+
+describe('ApprovalService.decide', () => {
+  it('accepts one live decision for its owning Agent and completes the audit pair', async () => {
+    const ctx = await mounted()
+    const { agent, appended } = fakeAgent(ctx)
+    let received: ApprovalRequest | undefined
+    let answer!: (outcome: ApprovalOutcome) => void
+    ctx.on('approval/request', (req) => {
+      received = req
+      return new Promise<ApprovalOutcome>((resolve) => { answer = resolve })
+    })
+
+    const request = requestOf(agent, { toolName: 'write_workspace_file' })
+    const waiting = ctx.approval.request(request)
+    await vi.waitFor(() => { expect(received?.requestId).toBeDefined() })
+    const requestId = received?.requestId
+    expect(requestId).toBeDefined()
+    if (requestId === undefined) throw new Error('approval request id was not published')
+    expect(Object.keys(received ?? {})).toContain('requestId')
+    expect(received).toBe(request)
+    const result = await ctx.approval.decide(agent, { requestId, decision: 'allowed-once' })
+
+    expect(result).toEqual({ accepted: true, outcome: 'allowed-once' })
+    await expect(waiting).resolves.toBe('allowed-once')
+    expect(appended.map(event => event.type)).toEqual(['approval/asked', 'approval/decided'])
+    expect(appended[1]?.data).toMatchObject({ outcome: 'allowed-once', id: appended[0]?.data['id'] })
+
+    // The answerer promise may finish after the public decision; it cannot
+    // overwrite the already accepted one-shot outcome.
+    answer('rejected')
+    await Promise.resolve()
+    expect(appended.filter(event => event.type === 'approval/decided')).toHaveLength(1)
+  })
+
+  it('rejects foreign and duplicate decisions as stale while allowing a decision waterfall handler', async () => {
+    const ctx = await mounted()
+    const { agent: owner } = fakeAgent(ctx)
+    const foreign = { ...owner }
+    let received: ApprovalRequest | undefined
+    ctx.on('approval/request', (req) => {
+      received = req
+      return new Promise<ApprovalOutcome>(() => {})
+    })
+    ctx.on('approval/decision', async request => ({ accepted: true, outcome: request.decision }))
+
+    const waiting = ctx.approval.request(requestOf(owner))
+    await vi.waitFor(() => { expect(received?.requestId).toBeDefined() })
+    const requestId = received?.requestId
+    expect(requestId).toBeDefined()
+    if (requestId === undefined) throw new Error('approval request id was not published')
+    await expect(ctx.approval.decide(owner, { requestId: ApprovalRequestId('missing'), decision: 'rejected' }))
+      .resolves.toEqual({ accepted: false, reason: 'request-stale' })
+    await expect(ctx.approval.decide(foreign, { requestId, decision: 'rejected' }))
+      .resolves.toEqual({ accepted: false, reason: 'request-stale' })
+    await expect(ctx.approval.decide(owner, { requestId, decision: 'rejected' }))
+      .resolves.toEqual({ accepted: true, outcome: 'rejected' })
+    await expect(waiting).resolves.toBe('rejected')
+    await expect(ctx.approval.decide(owner, { requestId, decision: 'allowed-once' }))
+      .resolves.toEqual({ accepted: false, reason: 'request-stale' })
+  })
+
+  it('keeps the live request pending for waterfall mismatch or unavailable outcomes', async () => {
+    const ctx = await mounted()
+    const { agent, appended } = fakeAgent(ctx)
+    let received: ApprovalRequest | undefined
+    let answer!: (outcome: ApprovalOutcome) => void
+    ctx.on('approval/request', (req) => {
+      received = req
+      return new Promise<ApprovalOutcome>((resolve) => { answer = resolve })
+    })
+    let mode: 'mismatch' | 'refuse' | 'throw' = 'mismatch'
+    ctx.on('approval/decision', async (request) => {
+      if (mode === 'mismatch') return { accepted: true as const, outcome: request.decision === 'allowed-once' ? 'rejected' as const : 'allowed-once' as const }
+      if (mode === 'refuse') return { accepted: false as const, reason: 'unavailable' as const }
+      throw new Error('decision listener failed')
+    })
+
+    const waiting = ctx.approval.request(requestOf(agent))
+    await vi.waitFor(() => { expect(received?.requestId).toBeDefined() })
+    const requestId = received!.requestId!
+    await expect(ctx.approval.decide(agent, { requestId, decision: 'allowed-once' }))
+      .resolves.toEqual({ accepted: false, reason: 'unavailable' })
+    mode = 'refuse'
+    await expect(ctx.approval.decide(agent, { requestId, decision: 'allowed-once' }))
+      .resolves.toEqual({ accepted: false, reason: 'unavailable' })
+    mode = 'throw'
+    await expect(ctx.approval.decide(agent, { requestId, decision: 'allowed-once' }))
+      .resolves.toEqual({ accepted: false, reason: 'unavailable' })
+    expect(appended.filter(event => event.type === 'approval/decided')).toHaveLength(0)
+
+    answer('rejected')
+    await expect(waiting).resolves.toBe('rejected')
+    await expect(ctx.approval.decide(agent, { requestId, decision: 'allowed-once' }))
+      .resolves.toEqual({ accepted: false, reason: 'request-stale' })
+  })
+
+  it('copies a frozen request only when adding its live identity requires it', async () => {
+    const ctx = await mounted()
+    const { agent } = fakeAgent(ctx)
+    const request = Object.freeze(requestOf(agent, { toolName: 'frozen-tool' }))
+    let received: ApprovalRequest | undefined
+    let answer!: (outcome: ApprovalOutcome) => void
+    ctx.on('approval/request', (req) => {
+      received = req
+      return new Promise<ApprovalOutcome>((resolve) => { answer = resolve })
+    })
+
+    const waiting = ctx.approval.request(request)
+    await vi.waitFor(() => { expect(received?.requestId).toBeDefined() })
+    const requestId = received!.requestId!
+    expect(received).not.toBe(request)
+    expect(received).toMatchObject({ toolName: 'frozen-tool', requestId })
+    await expect(ctx.approval.decide(agent, { requestId, decision: 'allowed-once' }))
+      .resolves.toEqual({ accepted: true, outcome: 'allowed-once' })
+    await expect(waiting).resolves.toBe('allowed-once')
+    answer('rejected')
+  })
+
+  it('returns stale for a decision that arrives after the answerer settles', async () => {
+    const ctx = await mounted()
+    const { agent } = fakeAgent(ctx)
+    let received: ApprovalRequest | undefined
+    let answer!: (outcome: ApprovalOutcome) => void
+    ctx.on('approval/request', (req) => {
+      received = req
+      return new Promise<ApprovalOutcome>((resolve) => { answer = resolve })
+    })
+
+    const waiting = ctx.approval.request(requestOf(agent))
+    await vi.waitFor(() => { expect(received?.requestId).toBeDefined() })
+    const requestId = received!.requestId!
+    answer('rejected')
+    await expect(waiting).resolves.toBe('rejected')
+    await expect(ctx.approval.decide(agent, { requestId, decision: 'allowed-once' }))
+      .resolves.toEqual({ accepted: false, reason: 'request-stale' })
+  })
+
+  it('rejects decisions after cancellation and keeps one cancelled audit outcome', async () => {
+    const ctx = await mounted()
+    const { agent, appended } = fakeAgent(ctx)
+    const controller = new AbortController()
+    let received: ApprovalRequest | undefined
+    let answer!: (outcome: ApprovalOutcome) => void
+    ctx.on('approval/request', (req) => {
+      received = req
+      return new Promise<ApprovalOutcome>((resolve) => { answer = resolve })
+    })
+
+    const waiting = ctx.approval.request(requestOf(agent, { signal: controller.signal }))
+    await vi.waitFor(() => { expect(received?.requestId).toBeDefined() })
+    const requestId = received!.requestId!
+    controller.abort()
+    await expect(waiting).resolves.toBe('cancelled')
+    await expect(ctx.approval.decide(agent, { requestId, decision: 'allowed-once' }))
+      .resolves.toEqual({ accepted: false, reason: 'request-stale' })
+    answer('allowed-once')
+    await Promise.resolve()
+    expect(appended.filter(event => event.type === 'approval/decided')).toHaveLength(1)
+    expect(appended[1]?.data).toMatchObject({ outcome: 'cancelled' })
+  })
+
+  it('returns unavailable instead of accepting when the decided audit append fails', async () => {
+    const ctx = await mounted()
+    const failure = new Error('decided append failed')
+    const { agent, appended } = fakeAgent(ctx)
+    const append = agent.session.append.bind(agent.session)
+    vi.spyOn(agent.session, 'append').mockImplementation((type: string, data: unknown, ...opts: unknown[]) => {
+      if (type === 'approval/decided') throw failure
+      return Reflect.apply(append, agent.session, [type, data, ...opts]) as never
+    })
+    let received: ApprovalRequest | undefined
+    let answer!: (outcome: ApprovalOutcome) => void
+    ctx.on('approval/request', (req) => {
+      received = req
+      return new Promise<ApprovalOutcome>((resolve) => { answer = resolve })
+    })
+
+    const waiting = ctx.approval.request(requestOf(agent))
+    await vi.waitFor(() => { expect(received?.requestId).toBeDefined() })
+    const requestId = received!.requestId!
+    await expect(ctx.approval.decide(agent, { requestId, decision: 'allowed-once' }))
+      .resolves.toEqual({ accepted: false, reason: 'unavailable' })
+    await expect(waiting).rejects.toBe(failure)
+    expect(appended.map(event => event.type)).toEqual(['approval/asked'])
+    await expect(ctx.approval.decide(agent, { requestId, decision: 'allowed-once' }))
+      .resolves.toEqual({ accepted: false, reason: 'request-stale' })
+    answer('rejected')
   })
 })
 

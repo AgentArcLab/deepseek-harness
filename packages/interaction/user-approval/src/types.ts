@@ -31,6 +31,14 @@ export function ApprovalRequestId(id: string): ApprovalRequestId {
  */
 export type ApprovalOutcome = 'allowed-once' | 'rejected' | 'cancelled' | 'unavailable'
 
+/** Decisions that an authenticated SessionController caller may submit. */
+export type ApprovalDecision = 'allowed-once' | 'rejected'
+
+/** Result returned by a live approval decision attempt. */
+export type ApprovalDecisionResult =
+  | { readonly accepted: true; readonly outcome: ApprovalDecision }
+  | { readonly accepted: false; readonly reason: 'request-stale' | 'unavailable' }
+
 declare module '@deepseek-ai/dsh-session/types' {
   interface SessionEventMap {
     /**
@@ -73,6 +81,8 @@ export interface ApprovalRequestEvent {
   readonly displayReason?: { readonly en: string; readonly [locale: string]: string }
   /** Cancellation lifetime of the pending request. */
   readonly signal?: AbortSignal
+  /** Service-issued live identity; absent from historical audit events. */
+  readonly requestId?: ApprovalRequestId
 }
 
 declare module '@deepseek-ai/cordis' {
@@ -89,5 +99,14 @@ declare module '@deepseek-ai/cordis' {
       req: ApprovalRequestEvent,
       next: () => Promise<ApprovalOutcome>,
     ): Promise<ApprovalOutcome>
+    /** Resolve one live request owned by this scoped Agent.
+     * @mode waterfall
+     * @param request - service-issued request identity and the one-shot external decision.
+     */
+    'approval/decision'(
+      this: Scoped<Agent>,
+      request: { readonly requestId: ApprovalRequestId; readonly decision: ApprovalDecision },
+      next: () => Promise<ApprovalDecisionResult | undefined>,
+    ): Promise<ApprovalDecisionResult | undefined>
   }
 }

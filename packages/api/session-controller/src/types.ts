@@ -13,6 +13,7 @@ import type { SessionProjectionMap, SessionProjectionSummaryExcluded, SessionPro
 import type { Principal } from '@deepseek-ai/dsh-typert-protocol'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
+import type { ApprovalDecision, ApprovalDecisionResult, ApprovalRequestId } from '@deepseek-ai/dsh-user-approval/types'
 
 export type { SessionListMetadata } from '@deepseek-ai/dsh-session-query/types'
 
@@ -195,6 +196,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
       readonly requestedPreset: string
     }
     'session/attachment-invalid': { readonly reason: string }
+    'session/approval-unavailable': Record<string, never>
     'session/queue-item-not-found': { readonly itemId: MessageId }
     'session/steer-unavailable': { readonly itemId: MessageId }
     'session/title-invalid': { readonly sessionId: SessionId }
@@ -370,6 +372,16 @@ export interface SessionCancelRequest {
 export interface SessionCancelValue {
   readonly accepted: true
 }
+
+/** Decision submitted for one live approval request in a Session turn. */
+export interface SessionApprovalDecisionRequest {
+  readonly sessionId: SessionId
+  readonly requestId: ApprovalRequestId
+  readonly decision: ApprovalDecision
+}
+
+/** Result after the approval service accepts or rejects the submitted decision. */
+export type SessionApprovalDecisionValue = ApprovalDecisionResult
 
 /** Request to open one path prepared by a Session-aware caller on the Host desktop. */
 export interface SessionOpenWorkspacePathRequest {
