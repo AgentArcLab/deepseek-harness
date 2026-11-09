@@ -38,4 +38,8 @@ describe('owner-only namespaces', () => {
     expect(presets).not.toHaveLength(0)
     for (const [endpoint, classOf] of presets) expect(classOf, endpoint).toBe('owner-only')
   })
+
+  it('keeps external approval decisions owner-only', () => {
+    expect(VIEWER_ENDPOINT_CLASSES['session/approvalDecision']).toBe('owner-only')
+  })
 })

@@ -46,12 +46,17 @@ declare module '@deepseek-ai/dsh-session/types' {
   }
 }
 
-import { brandString } from '@deepseek-ai/dsh-brand'
-import type { ApprovalRequestId } from './types.ts'
-import type { ApprovalOutcome, ApprovalRequestEvent } from './types.ts'
+import { ApprovalRequestId } from './types.ts'
+import type {
+  ApprovalDecision,
+  ApprovalDecisionResult,
+  ApprovalOutcome,
+  ApprovalRequestEvent,
+} from './types.ts'
 
 export { ApprovalRequestId } from './types.ts'
 export type { ApprovalOutcome } from './types.ts'
+export type { ApprovalDecision, ApprovalDecisionResult } from './types.ts'
 
 /** Every {@link ApprovalOutcome}, for runtime normalization of answerer returns. */
 const OUTCOMES: readonly ApprovalOutcome[] = ['allowed-once', 'rejected', 'cancelled', 'unavailable']
@@ -166,6 +171,13 @@ export interface Config {
  * changes to the model through the runtime-context snapshot and switch notices.
  */
 export class ApprovalService extends Service {
+  private readonly pending = new Map<ApprovalRequestId, {
+    readonly agent: Agent
+    readonly resolve: (outcome: ApprovalDecision) => void
+    /** The committed audit outcome, or undefined when the append failed. */
+    readonly settlement: Promise<ApprovalOutcome | undefined>
+  }>()
+
   static inject = ['sessionProjections']
 
   static Config: z<Config> = z.object({
@@ -249,16 +261,79 @@ export class ApprovalService extends Service {
         + 'Ask from inside the turn that needs the decision.',
       )
     }
-    const id = brandString<ApprovalRequestId>(randomUUID())
+    const id = ApprovalRequestId(randomUUID())
     session.append('approval/asked', {
       id,
       toolName: req.toolName,
       ...req.callId !== undefined ? { callId: req.callId } : {},
       ...req.reason !== undefined ? { reason: req.reason } : {},
     })
-    const outcome = await this.decide(req, session)
-    session.append('approval/decided', { id, outcome })
-    return outcome
+    const settlement = Promise.withResolvers<ApprovalOutcome | undefined>()
+    const external = Promise.withResolvers<ApprovalDecision>()
+    // Preserve the exact request object for existing answerers whenever it is
+    // extensible, while exposing the service-issued live identity to a public
+    // decision bridge. Frozen callers receive a shallow request copy.
+    let dispatchRequest: ApprovalRequest
+    try {
+      Object.defineProperty(req, 'requestId', { value: id, enumerable: true, configurable: true })
+      dispatchRequest = req
+    } catch {
+      dispatchRequest = { ...req, requestId: id }
+    }
+    this.pending.set(id, { agent: req.agent, resolve: external.resolve, settlement: settlement.promise })
+    try {
+      const outcome = await Promise.race([this.dispatch(dispatchRequest, session), external.promise])
+      this.pending.delete(id)
+      // The asked/decided audit, not the external decision result, owns the outcome.
+      session.append('approval/decided', { id, outcome })
+      settlement.resolve(outcome)
+      return outcome
+    } catch (error) {
+      settlement.resolve(undefined)
+      throw error
+    } finally {
+      this.pending.delete(id)
+    }
+  }
+
+  /**
+   * Resolve one live request for the exact Agent that owns it. A Session
+   * Controller uses this method after its resource admission; the approval
+   * service still owns the pending map and the final audit outcome.
+   * @param agent - exact Agent whose pending request may be decided.
+   * @param request - service-issued request identity and one-shot external decision.
+   * @returns acceptance only after the paired decided audit settles, or a stale/unavailable result.
+   */
+  async decide(
+    agent: Agent,
+    request: { readonly requestId: ApprovalRequestId; readonly decision: ApprovalDecision },
+  ): Promise<ApprovalDecisionResult> {
+    const entry = this.pending.get(request.requestId)
+    if (!entry || entry.agent !== agent) return { accepted: false, reason: 'request-stale' }
+    let result: ApprovalDecisionResult | undefined
+    try {
+      result = await this.ctx.waterfall(
+        scopeTarget(agent, agent), 'approval/decision', request,
+        () => Promise.resolve<ApprovalDecisionResult | undefined>(undefined),
+      )
+    } catch {
+      return { accepted: false, reason: 'unavailable' }
+    }
+    if (result?.accepted === false) return result
+    if (result?.accepted === true && result.outcome !== request.decision) {
+      return { accepted: false, reason: 'unavailable' }
+    }
+    if (this.pending.get(request.requestId) !== entry) {
+      return { accepted: false, reason: 'request-stale' }
+    }
+    this.pending.delete(request.requestId)
+    entry.resolve(request.decision)
+    // The original answerer or an abort can win the race while the decision
+    // waterfall runs. A successful append alone does not confirm this answer.
+    const committed = await entry.settlement
+    if (committed === undefined) return { accepted: false, reason: 'unavailable' }
+    if (committed !== request.decision) return { accepted: false, reason: 'request-stale' }
+    return result ?? { accepted: true, outcome: request.decision }
   }
 
   /**
@@ -291,7 +366,7 @@ export class ApprovalService extends Service {
    * @param session - the request agent's session used for policy lookup.
    * @returns the normalized closed outcome.
    */
-  private async decide(req: ApprovalRequest, session: Session): Promise<ApprovalOutcome> {
+  private async dispatch(req: ApprovalRequest, session: Session): Promise<ApprovalOutcome> {
     const signal = req.signal
     if (signal?.aborted) return 'cancelled'
     // The 'never' policy is decided HERE, before any dispatch: a listener

@@ -26,6 +26,7 @@
     { "path": "../../session-query/session-query" },
     { "path": "../../subagent/subagent" },
     { "path": "../../util/brand" },
+    { "path": "../../interaction/user-approval" },
     { "path": "../../util/crypto" },
     { "path": "../../util/workspace-path" },
     { "path": "../../workspace/workspace" },

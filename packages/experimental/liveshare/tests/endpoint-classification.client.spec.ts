@@ -32,4 +32,9 @@ describe('viewer endpoint classification', () => {
       .toThrow('liveshare: VIEWER_ENDPOINT_CLASSES must name exactly the same actions; '
         + 'missing []; unexpected ["newPlugin/endpoint"]')
   })
+
+  it('keeps external approval decisions owner-only in the compiled client face', () => {
+    expect(VIEWER_ENDPOINT_CLASSES['session/approvalDecision']).toBe('owner-only')
+    expect(COMPLETE_VIEWER_ENDPOINT_CLASSES['session/approvalDecision']).toBe('owner-only')
+  })
 })

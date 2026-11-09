@@ -44,6 +44,8 @@ import SessionController from '../src/index.ts'
 import type {
   SessionAttachmentRequest,
   SessionAttachmentValue,
+  SessionApprovalDecisionRequest,
+  SessionApprovalDecisionValue,
   SessionCancelRequest,
   SessionCancelValue,
   SessionControlFrame,
@@ -83,6 +85,7 @@ export interface TestSessionRemote {
   attachment(request: SessionAttachmentRequest): Promise<RemoteResult<SessionAttachmentValue>>
   updateQueue(request: SessionUpdateQueueRequest): Promise<RemoteResult<SessionUpdateQueueValue>>
   cancel(request: SessionCancelRequest): Promise<RemoteResult<SessionCancelValue>>
+  approvalDecision(request: SessionApprovalDecisionRequest): Promise<RemoteResult<SessionApprovalDecisionValue>>
   page(request: SessionPageRequest, signal?: AbortSignal): Promise<RemoteResult<SessionEventsPage>>
   projections(request: SessionProjectionsRequest, signal?: AbortSignal): Promise<RemoteResult<SessionProjectionsValue>>
   follow(request: SessionFollowRequest, signal?: AbortSignal): AsyncIterable<SessionFollowFrame>
@@ -460,6 +463,7 @@ export async function createSessionTestRemote(
     attachment: request => remoteResult(() => direct.attachment(request)),
     updateQueue: request => remoteResult(() => direct.updateQueue(request)),
     cancel: request => remoteResult(() => direct.cancel(request)),
+    approvalDecision: request => remoteResult(() => direct.approvalDecision(request)),
     page: (request, signal = new AbortController().signal) => remoteResult(
       // oxlint-disable-next-line typescript/no-deprecated -- Test face keeps the legacy page entry covered.
       () => direct.page(request, signal),

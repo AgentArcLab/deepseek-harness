@@ -1291,6 +1291,17 @@ resolveAgent(sessionId: SessionId): Promise<ApiSessionAgentResult>
 @Remote('cancel') cancel(request: SessionCancelRequest): SessionCancelValue
 
 /**
+ * Submit a decision for one live approval request owned by this Session.
+ * The approval service retains request identity, validates that the request
+ * is still pending for the resolved Agent, and appends the paired audit
+ * outcome before the waiting tool call continues.
+ * @param request - Session identity, service-issued approval request id, and decision.
+ * @returns whether the live request accepted the decision, or a stale/unavailable result.
+ * @throws RemoteError when the Session cannot be resolved or approval is not composed.
+ */
+@Remote({ name: 'approvalDecision', resources: { session: request => request.sessionId } }) async approvalDecision(request: SessionApprovalDecisionRequest): Promise<SessionApprovalDecisionValue>
+
+/**
  * Read one cold-safe, message-aligned Session history page.
  * @param request - durable address, optional fixed cut, backward cursor, and page budget.
  * @param signal - cancellation for persistence reads.
