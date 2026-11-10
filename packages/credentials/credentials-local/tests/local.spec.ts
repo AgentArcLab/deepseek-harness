@@ -287,7 +287,6 @@ describe('document validation', () => {
       /pre-release flat layout/],
     ['a future version', 'version: 2\nrefs: {}\n', /this build reads version 1/],
     ['a non-mapping refs section', 'version: 1\nrefs: nope\n', /"refs" .* must be a mapping/],
-    ['a key that is not a POSIX identifier', 'version: 1\nrefs:\n  not-a-ref: value\n', /credential ref/],
     ['a non-string value', 'version: 1\nrefs:\n  DSH_CRED_TEST: 123\n', /must be a string/],
     ['an empty value', 'version: 1\nrefs:\n  DSH_CRED_TEST: ""\n', /is empty/],
     ['a record key that is not scoped', 'version: 1\nrecords:\n  codex:\n    kind: grant\n    payload: 1\n',
@@ -528,5 +527,28 @@ describe('real hot reload', () => {
     // content is recognized by the text cache and publishes nothing extra.
     expect(seen.length).toBe(before + 1)
     expect(await ctx.credentials.resolve(KEY)).toEqual({ value: 'self-written', source: 'file' })
+  })
+  it('boots past a reference whose key is not a POSIX identifier and reports it by name', async () => {
+    const dir = await tempDir()
+    const path = join(dir, '.credentials.yaml')
+    await writeCredentials(path, 'version: 1\nrefs:\n  DSH_CRED_TEST: plain-file\n  X-KIP-Token: header-plain\n')
+    const ctx = new Context()
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    const fiber = ctx.plugin(LocalCredentialProvider, { path, watch: false })
+    cleanups.push(async () => {
+      await fiber.dispose()
+    })
+    // One unaddressable key used to reject the whole document, which aborted
+    // Host startup; it is skipped and reported instead.
+    await fiber
+    expect(await ctx.credentials.resolve(KEY)).toEqual({ value: 'plain-file', source: 'file' })
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('not a POSIX identifier'), 1, path, '"X-KIP-Token"')
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('header-plain')
+    // The skipped entry is not rewritten: writes are incremental, so it stays on
+    // disk for the operator to rename or remove.
+    await ctx.credentials.set(OTHER, 'plain-other')
+    const written = await readFile(path, 'utf8')
+    expect(written).toContain('X-KIP-Token: header-plain')
+    expect(written).toContain('DSH_CRED_OTHER: plain-other')
   })
 })
