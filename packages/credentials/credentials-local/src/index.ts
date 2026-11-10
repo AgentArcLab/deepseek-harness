@@ -44,7 +44,7 @@ import { Document, isMap, isScalar, parseDocument, type YAMLError } from 'yaml'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { canonicalizeWatchPath, resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { launchEnvironmentOf } from '@deepseek-ai/dsh-launch-environment'
-import { CredentialProvider, credentialRef, parseCredentialKey } from '@deepseek-ai/dsh-credentials'
+import { CredentialProvider, credentialRef, isCredentialRefName, parseCredentialKey } from '@deepseek-ai/dsh-credentials'
 import type {
   ApiKeyRecord,
   CredentialInfo,
@@ -174,15 +174,28 @@ export interface CredentialsDocument {
   records: Map<string, CredentialRecord>
   /** Top-level keys this build does not read; they stay on disk and resolve nothing. */
   ignoredKeys: string[]
+  /**
+   * `refs` entries whose key is not a POSIX identifier. They cannot be addressed
+   * through the seam, so they are skipped instead of rejected; they stay on disk
+   * and are reported by name.
+   */
+  ignoredRefs: string[]
 }
 
 /**
- * Parse one credentials document. Inside `refs` and `records` everything is
- * rejected rather than skipped — a key that is not addressable, a wrong-typed
- * value, an unknown record tag or field — because a silently ignored entry
- * reads as "the credential I stored has no effect"; an unversioned root is
- * rejected too. An unknown top-level key is returned in `ignoredKeys` for the
- * caller to report, so a foreign entry another tool wrote does not stop boot.
+ * Parse one credentials document. Inside `records` — and inside `refs` for a
+ * value — everything is rejected rather than skipped: a wrong-typed value, an
+ * unknown record tag or field, an unversioned root. A silently ignored entry
+ * would read as "the credential I stored has no effect".
+ *
+ * A `refs` KEY outside the POSIX grammar is the one exception. It has no
+ * reference to resolve in any build, so skipping it reads as "this entry cannot
+ * be addressed" rather than as a silent no-op — while rejecting it made the
+ * whole store unreadable and took Host startup down over one stale line (an MCP
+ * configuration that named its secret after a header such as `X-KIP-Token`
+ * wrote exactly that). Such keys are returned in `ignoredRefs` to be reported
+ * and stay on disk, because writes are incremental. An unknown top-level key is
+ * handled the same way through `ignoredKeys`.
  * Duplicate keys surface as parser errors. An empty document is an empty store
  * and needs no version.
  * @param text - the document's text.
@@ -208,7 +221,7 @@ export function parseCredentialsDocument(text: string, filename: string): Creden
   const keys = Object.keys(fields)
   // An empty (or comment-only) document is the empty store and needs no
   // version: there is nothing in it a later layout could have meant.
-  if (keys.length === 0) return { refs: new Map(), records: new Map(), ignoredKeys: [] }
+  if (keys.length === 0) return { refs: new Map(), records: new Map(), ignoredKeys: [], ignoredRefs: [] }
   if (!('version' in fields)) {
     throw new Error(
       `credentials-local: ${filename} uses the pre-release flat layout. Add \`version: ${DOCUMENT_VERSION}\``
@@ -222,10 +235,12 @@ export function parseCredentialsDocument(text: string, filename: string): Creden
       + ` this build reads version ${DOCUMENT_VERSION}`,
     )
   }
+  const ignoredRefs: string[] = []
   return {
-    refs: parseRefs(fields['refs'], filename),
+    refs: parseRefs(fields['refs'], filename, ignoredRefs),
     records: parseRecords(fields['records'], filename),
     ignoredKeys: keys.filter(key => key !== 'version' && key !== 'refs' && key !== 'records'),
+    ignoredRefs,
   }
 }
 
@@ -269,13 +284,17 @@ export function renderFlatLayoutMigration(text: string): string | undefined {
 }
 
 /** Admit a `refs` section: POSIX-identifier keys over non-empty string values. */
-function parseRefs(section: unknown, filename: string): Map<string, string> {
+function parseRefs(section: unknown, filename: string, ignoredRefs: string[]): Map<string, string> {
   const entries = new Map<string, string>()
   for (const [key, value] of Object.entries(asSection(section, 'refs', filename))) {
-    // credentialRef throws on anything that is not a POSIX identifier, which
-    // is exactly the constraint a stored reference must satisfy to be
-    // addressable through the seam.
-    credentialRef(key)
+    // A key outside the POSIX grammar has no reference to resolve, so it is
+    // skipped and reported rather than rejected: one stale entry (for example an
+    // MCP header name written by an older client) must not make the whole store
+    // unreadable and take Host startup down with it.
+    if (!isCredentialRefName(key)) {
+      ignoredRefs.push(key)
+      continue
+    }
     // The key name is quoted, never the value: a wrong-typed entry is still a
     // secret the user meant to store.
     if (typeof value !== 'string') {
@@ -809,6 +828,7 @@ export class LocalCredentialProvider extends CredentialProvider {
     if (renderFlatLayoutMigration(text) !== undefined) text = await this.migrateFlatDocument()
     const document = parseCredentialsDocument(text, this.spec.filename)
     this.warnIgnoredKeys(document)
+    this.warnIgnoredRefs(document)
     this.values = document.refs
     this.records = document.records
     this.text = text
@@ -881,9 +901,10 @@ export class LocalCredentialProvider extends CredentialProvider {
     }
     if (text === this.text || this.isClosed()) return
     const next = text === undefined
-      ? { refs: new Map<string, string>(), records: new Map<string, CredentialRecord>(), ignoredKeys: [] }
+      ? { refs: new Map<string, string>(), records: new Map<string, CredentialRecord>(), ignoredKeys: [], ignoredRefs: [] }
       : parseCredentialsDocument(text, this.spec.filename)
     this.warnIgnoredKeys(next)
+    this.warnIgnoredRefs(next)
     const changedRefs = this.changedRefs(this.values, next.refs)
     const changedRecords = this.changedRecords(this.records, next.records)
     this.text = text
@@ -900,6 +921,20 @@ export class LocalCredentialProvider extends CredentialProvider {
       'credentials-local: ignoring unknown top-level keys %s in %s; only `refs` and `records` entries resolve',
       document.ignoredKeys.map(key => JSON.stringify(key)).join(', '),
       this.spec.filename,
+    )
+  }
+
+  /**
+   * Report `refs` entries this build cannot address. The names are safe to print;
+   * the values are never included.
+   */
+  private warnIgnoredRefs(document: CredentialsDocument): void {
+    if (document.ignoredRefs.length === 0) return
+    this.ctx.logger.warn(
+      'credentials-local: ignoring %d reference(s) in %s whose name is not a POSIX identifier and cannot be addressed: %s; rename the key to letters, digits and underscores to use it',
+      document.ignoredRefs.length,
+      this.spec.filename,
+      document.ignoredRefs.map(name => JSON.stringify(name)).join(', '),
     )
   }
 

@@ -217,11 +217,10 @@ describe('watcher pipeline', () => {
       seen.push(ref)
     })
 
-    // A key the seam cannot address is a rejection, not preserved content:
-    // this document holds nothing but credentials. A live reload must warn
-    // and keep serving the last good snapshot rather than take the process
-    // down or silently drop the entry it could not validate.
-    await writeCredentials(path, 'version: 1\nrefs:\n  BAD-KEY: 2\n  DSH_CRED_PIPE: b\n')
+    // A wrong-typed value for an addressable key is a rejection, not preserved
+    // content. A live reload must warn and keep serving the last good snapshot
+    // rather than take the process down or silently drop the entry it could not validate.
+    await writeCredentials(path, 'version: 1\nrefs:\n  DSH_CRED_BAD: 2\n  DSH_CRED_PIPE: b\n')
     const [instance] = await fakeInstances()
     instance!.watcher.emit('all', 'change', path)
     await new Promise(resolve => setTimeout(resolve, 50))
