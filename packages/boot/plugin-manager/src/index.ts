@@ -1193,7 +1193,7 @@ export class PluginManager extends TypertRemoteService {
   @Remote
   removeBundle(name: string): Promise<ChangeResult> {
     return this.change(async (result) => {
-      const installed = await this.configure(async () => {
+      const unload = () => this.configure(async () => {
         const bundle = this.listing(new Set([name])).find(item => item.name === name)
         if (bundle === undefined || !bundle.removable) throw new ManagementFailure('not-removable')
         if (this.ownerContext.get('hmr') === undefined && (this.profile.startedBundles.includes(name)
@@ -1212,11 +1212,15 @@ export class PluginManager extends TypertRemoteService {
         }
         return bundle.installed
       })
-      if (!installed) return
+      const guarded = this.profile.packageManager?.repairProfile === true
+      if (guarded) {
+        if (!Object.hasOwn(readProfileManifest('dsh', this.profile.dir).dependencies ?? {}, name)) { await unload(); return }
+      } else if (!await unload()) return
       // `pnpm remove` takes no `--registry` option; the generic configuration flag sets the same setting. A package
       // installed before this process started is removed with the registry an installation asks first.
       const registry = this.installedFrom.has(name) ? this.installedFrom.get(name) : this.configuredRegistries.registry
-      result.packageResult = await this.runPnpm(['remove', name, ...typeof registry === 'string' ? [`--config.registry=${registry}`] : []])
+      result.packageResult = await this.runPnpm(['remove', name, ...typeof registry === 'string' ? [`--config.registry=${registry}`] : []],
+        undefined, undefined, undefined, guarded ? async () => { await unload() } : undefined)
       if (result.packageResult.exitCode !== 0 || result.packageResult.timedOut === true) {
         throw new Error(result.packageResult.output)
       }
@@ -1261,6 +1265,7 @@ export class PluginManager extends TypertRemoteService {
   /** Run one pnpm command in the profile, streaming its output as install-log chunks; `expected` is the package an `add` must install. */
   private async runPnpm(
     args: readonly string[], signal?: AbortSignal, requestId?: PluginInstallRequestId, expected?: InstallBundleOptions['expected'],
+    beforeRun?: () => Promise<void>,
   ): Promise<PackageResult> {
     const jobId = randomUUID()
     const argv = ['pnpm', ...args]
@@ -1271,6 +1276,7 @@ export class PluginManager extends TypertRemoteService {
       signal: signal === undefined ? this.abort.signal : AbortSignal.any([this.abort.signal, signal]),
       outputBytes: this.outputBytes, activateNewBundles: false, idleTimeoutMs: this.idleTimeoutMs,
       lookupTimeoutMs: this.inspectTimeoutMs, ...expected === undefined ? {} : { expected },
+      ...beforeRun === undefined ? {} : { beforeRun },
       onOutput: (text, stream) => {
         this.ownerContext.emit('plugin-manager/install-log', { ...identity, jobId, argv, cwd, stream, text })
       },

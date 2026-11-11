@@ -9,6 +9,8 @@ export interface ProfilePnpmInvocation {
   readonly command: string
   readonly args: readonly string[]
   readonly env: Readonly<Record<string, string>>
+  /** Opt the managed Desktop profile into checking and repairing its package tree. */
+  readonly repairProfile?: boolean
 }
 
 /** Current profile facts; scheduling and mutation belong to their callers. */

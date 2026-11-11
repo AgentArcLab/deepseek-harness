@@ -27,7 +27,9 @@ it.each(['system-bin', undefined])('dispatches with bundled pnpm when PATH is %s
         ELECTRON_RUN_AS_NODE: '1',
         DSH_DESKTOP_NODE_EXECUTABLE: process.execPath,
         PATH: `${join(support, 'bin')}${delimiter}${path ?? ''}`,
+        pnpm_config_pm_on_fail: 'ignore',
       },
+      repairProfile: true,
     },
   })
 })

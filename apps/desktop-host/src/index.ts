@@ -1,9 +1,10 @@
 /** Launch the Desktop profile through the Web application and report its URL to Electron. */
 
-import { delimiter, isAbsolute, join } from 'node:path'
+import { basename, isAbsolute, join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import type { PluginOperationRunId } from '@deepseek-ai/dsh-plugin-manager/diagnostic'
+import { prepareDesktopProfilePackages } from '@deepseek-ai/dsh-plugin-manager/operations'
 import { formatFatalDiagnostic } from './fatal-diagnostic.ts'
 import { loadLayeredEnv, loadProfileDirectory, reportSkippedBundles } from '@deepseek-ai/dsh-app-boot'
 import { runProfile } from '@deepseek-ai/dsh/profile-boot'
@@ -19,6 +20,7 @@ import { installPlatformSessionPublisher } from './platform-session.ts'
 import { installOperationDiagnostics } from './operation-diagnostics.ts'
 import { DesktopAuthenticationEnd, receiveDesktopSecret } from './authentication.ts'
 import * as DesktopAuthentication from '@deepseek-ai/dsh-host-authentication-desktop'
+import { desktopPackageManager } from './package-manager.ts'
 import { resolveDesktopWebPort } from './listen-port.ts'
 
 async function main(): Promise<void> {
@@ -52,6 +54,12 @@ async function main(): Promise<void> {
   if (receiverPath !== undefined && !isAbsolute(receiverPath)) throw new Error('--frame-receiver-path must be absolute')
   // Set before the launch-environment snapshot and profile evaluation; empty means the payload sits beside the runtime directory.
   process.env.DSH_PRIMARY_RUNTIME = process.argv[4] || join(runtimeDir, '..', 'runtime', 'primary-runtime')
+  const managed = ['desktop', 'desktop-agentkit-studio'].includes(basename(projectDir))
+  const packageManager = pnpm === undefined ? undefined
+    : { ...desktopPackageManager(pnpm, nodeBin ?? ''), repairProfile: managed }
+  if (packageManager?.repairProfile === true) {
+    await prepareDesktopProfilePackages(projectDir, packageManager, join(runtimeDir, 'node_modules'))
+  }
   // The sealed runtime declares both DSH and product plugins. Anchoring at
   // DSH alone hides bundled product dependencies from the profile resolver.
   const installAnchor = join(runtimeDir, 'package.json')
@@ -63,17 +71,7 @@ async function main(): Promise<void> {
     resolvedProfile: { profile, installAnchor },
     patchFiles: [],
     args: ['--no-open', '--host', '127.0.0.1', '--port', String(resolveDesktopWebPort(projectDir))],
-    ...(pnpm === undefined ? {} : {
-      packageManager: {
-        command: process.execPath,
-        args: ['--expose-internals', pnpm],
-        env: {
-          ELECTRON_RUN_AS_NODE: '1',
-          DSH_DESKTOP_NODE_EXECUTABLE: process.execPath,
-          PATH: `${nodeBin ?? ''}${delimiter}${process.env.PATH ?? ''}`,
-        },
-      },
-    }),
+    ...(packageManager === undefined ? {} : { packageManager }),
   })
   let stopping: Promise<void> | undefined
   const dragReads = new Map<number, AbortController>()
