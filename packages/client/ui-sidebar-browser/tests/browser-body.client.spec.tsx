@@ -247,6 +247,14 @@ describe('BrowserBody', () => {
     expect(mounted.view.container.querySelector('iframe')?.getAttribute('src')).toBe('http://localhost:5173/')
   })
 
+  it('allows pointer lock in a workspace preview while retaining the sidebar sandbox', async () => {
+    const url = `http://preview-${'a'.repeat(24)}.localhost:5173/${'b'.repeat(48)}/game.html`
+    const mounted = mountBrowser({ url })
+    await waitFor(() => { expect(mounted.view.container.querySelector('iframe')?.src).toBe(url) })
+    expect(mounted.view.container.querySelector('iframe')?.getAttribute('sandbox'))
+      .toBe(`${WEB_BROWSER_SANDBOX} allow-pointer-lock`)
+  })
+
   it('opens known Web targets externally and consumes an initial typed navigation', async () => {
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)
     const mounted = mountBrowser({ url: 'https://initial.example/path' })

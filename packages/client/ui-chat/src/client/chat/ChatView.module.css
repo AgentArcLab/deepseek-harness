@@ -19,6 +19,14 @@
   overflow-y: clip;
 }
 
+.statusPanel {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  flex: none;
+  height: 0;
+}
+
 .scroll {
   flex: 1 1 auto;
   min-height: 0;

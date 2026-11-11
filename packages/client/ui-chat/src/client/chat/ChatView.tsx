@@ -2,6 +2,7 @@
 // otherwise this view owns it. Each row subscribes to one stable node key.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { MessageId } from '@deepseek-ai/dsh-llm/types'
 import type {
   NodeKey, RenderEntry,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -66,8 +67,9 @@ export function ChatView({
   useSession, useChat, useConversation, useSessions, renderSlot,
   sessionId, openFile, openExternalLink, resolveFilePath, useContextMenu,
   loadOlder, consumeOlder, loadThrough, loadImage, inspectCall, inspectRequest, chatScroll, forkAt,
-  usePresentation, useProjection, useInteractionIds, dispatchInteraction, t, fileDrag,
+  usePresentation, useProjection, useInteractionIds, dispatchInteraction, t, fileDrag, useAccess,
 }: ChatViewSlotProps) {
+  const canFork = useAccess('session/fork')
   const { getTriggerProps } = useContextMenu()
   const getMarkdownTriggerProps = useCallback((target: MarkdownMenuTarget) => getTriggerProps(() => {
     switch (target.kind) {
@@ -91,6 +93,7 @@ export function ChatView({
   // both the data and its change signal: the array identity moves only when a
   // Turn enters, leaves, or changes its preview.
   const turnNavigationItems = useChat(s => s.navigation.items())
+  const turnAnchors = useMemo(() => new Map(turnNavigationItems.map(item => [item.turn, item.anchorKey])), [turnNavigationItems])
   // Host-computed whole-log outline; the merge is view-layer only (the
   // conversation snapshot never carries projection values).
   const turnOutline = useProjection('turnOutline')
@@ -231,9 +234,18 @@ export function ChatView({
   const interactionIds = useInteractionIds(ids => ids)
   const textInteraction = useTextInteraction(scroll.columnRef, interactionSurfaceRef, dispatchInteraction, interactionIds)
   const flowContext = useMemo<ChatFlowHookContext>(() => ({ motion: scroll.motion }), [scroll.motion])
+  const [statusTarget, setStatusTarget] = useState<HTMLDivElement | null>(null)
+  const [statusLayout, setStatusLayout] = useState<'auto' | 'mini' | 'panel' | null>(null)
+  const statusPanel = useMemo(() => ({ target: statusTarget, setLayout: setStatusLayout }), [statusTarget])
+  const renderAssistantActions = useCallback(
+    (messageId: MessageId) => renderSlot('conversation.chat.assistant-actions', { messageId }), [renderSlot],
+  )
+  const flowOwner = { entries, pendingInputs, lastInputTurn, deferCollapse, cwd,
+    openFile: requestOpenFile, inspectCall, inspectRequest, forkAt, loadImage, renderAssistantActions }
+  const defaultFlow = renderSlot('conversation.chat.flow', flowOwner, { hookContext: flowContext })
 
   return (
-    <div className={css.frame}>
+    <div className={css.frame} data-chat-status-layout={statusLayout ?? undefined}>
       {scroll.initialized && (
         <TurnNavigator
           items={railItems}
@@ -246,6 +258,7 @@ export function ChatView({
       <ChatAside renderSlot={renderSlot} />
       <div className={css.root} data-chat-following-tail={scroll.followingTail ? '' : undefined}
         data-conversation-overscroll="none" data-conversation-scroll-anchor={scroll.followingTail ? 'none' : undefined}>
+        <div ref={setStatusTarget} className={css.statusPanel} data-chat-status-layout={statusLayout ?? undefined} />
         <div ref={scroll.listRef} className={css.scroll} data-markdown-table-layout-root="true">
           <div ref={scroll.columnRef} className={css.column} data-chat-flow=""
             data-chat-motion={deferCompletedTurns && scroll.initialized
@@ -284,10 +297,10 @@ export function ChatView({
               fileImages={fileImages}
               renderCode={renderCode}
             >
-              {renderSlot('conversation.chat.flow', {
-                entries, pendingInputs, lastInputTurn, deferCollapse,
-                cwd, openFile: requestOpenFile, inspectCall, inspectRequest, forkAt, loadImage,
-              }, { hookContext: flowContext })}
+              {renderSlot('conversation.chat.presentation', {
+                ...flowOwner, fallback: defaultFlow, openExternalLink, turnAnchors, statusPanel,
+                ...(canFork ? { branchAt: forkAt } : {}),
+              }, { fallback: defaultFlow })}
             </MarkdownDelegateProvider>
             <div ref={interactionSurfaceRef} className={css.textInteraction} data-text-interaction-surface=""
               aria-hidden={textInteraction.active === null}>

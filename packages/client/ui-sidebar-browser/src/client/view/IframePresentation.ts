@@ -74,7 +74,12 @@ export class IframePresentation implements BrowserPresentation {
     element.title = current.target.title
     element.referrerPolicy = 'no-referrer'
     element.dataset.sidebarBrowserFrame = 'iframe'
-    if (current.sandboxed) element.setAttribute('sandbox', WEB_BROWSER_SANDBOX)
+    if (current.sandboxed) {
+      const url = new URL(current.target.url)
+      const workspacePreview = url.protocol === 'http:' && /^preview-[a-f0-9]{24}\.localhost$/.test(url.hostname)
+        && /^\/[a-f0-9]{48}\//.test(url.pathname)
+      element.setAttribute('sandbox', workspacePreview ? `${WEB_BROWSER_SANDBOX} allow-pointer-lock` : WEB_BROWSER_SANDBOX)
+    }
     element.addEventListener('load', () => {
       if (this.element === element) this.events.loaded(current.revision)
     })
