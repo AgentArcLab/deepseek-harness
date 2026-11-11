@@ -60,7 +60,10 @@ export function connectDesktopWelcome(
       headers: { 'content-type': 'application/json', cookie },
       body: JSON.stringify({ type: 'client-request', rpcId, method, payload: { args: request.args } }),
     })
-    if (!response.ok) throw new Error('desktop welcome: Web request failed')
+    if (!response.ok) {
+      await response.body?.cancel()
+      throw new Error(`desktop welcome: Web request failed (${method}, HTTP ${response.status})`)
+    }
     const envelope: unknown = await response.json()
     if (!record(envelope) || envelope.type !== 'server-response' || envelope.rpcId !== rpcId
       || !record(envelope.result) || envelope.result.ok !== true) {
@@ -129,7 +132,7 @@ export function connectDesktopWelcome(
       themePreference: themePreference(namespaces),
     }
   }
-  return {
+  const backend: DesktopWelcomeBackend = {
     account,
     read,
     async analyticsEnabled() {
@@ -156,4 +159,5 @@ export function connectDesktopWelcome(
       }
     },
   }
+  return backend
 }
