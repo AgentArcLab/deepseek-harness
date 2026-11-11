@@ -262,6 +262,8 @@ export function apply(ctx: Context): void {
       locale: NS,
       children: {
         'conversation.chat.flow': { kind: 'single', scope: 'session', inject: CHAT_FLOW_INJECT },
+        'conversation.chat.presentation': { kind: 'single', scope: 'session' },
+        'conversation.chat.assistant-actions': { kind: 'list', scope: 'session' },
         'conversation.chat.text-interaction': { kind: 'keyed', scope: 'session' },
         'conversation.chat.markdown.fence': { kind: 'hoc', scope: 'session' },
         'conversation.chat.aside': { kind: 'single', scope: 'session' },

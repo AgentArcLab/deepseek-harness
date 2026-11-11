@@ -28,6 +28,14 @@
   --dsh-chat-end-inset: initial;
 }
 
+.statusPanel {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  flex: none;
+  height: 0;
+}
+
 .scroll {
   container-type: inline-size;
   flex: 1 1 auto;

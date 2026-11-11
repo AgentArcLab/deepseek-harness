@@ -519,7 +519,8 @@ function makeHarness(
     owner: ChatFlowOwnerProps | MarkdownDelegateFenceInfo,
     opts: Parameters<FlowRenderer>[2] & { entryKey?: string; children?: React.ReactNode },
   ) => {
-    if (key === 'conversation.chat.text-interaction') return null
+    if (key === 'conversation.chat.text-interaction' || key === 'conversation.chat.assistant-actions') return null
+    if (key === 'conversation.chat.presentation') return (owner as ChatFlowOwnerProps & { fallback: React.ReactNode }).fallback
     if (key === 'conversation.chat.aside') {
       asideRenders.count += 1
       return <span data-chat-aside-probe="" />

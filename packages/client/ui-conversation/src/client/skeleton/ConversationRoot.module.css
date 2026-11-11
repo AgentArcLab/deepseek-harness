@@ -15,7 +15,7 @@
 }
 
 /* A viewport status presenter owns the task summary for this conversation. */
-.root:has(:global([data-chat-status-layout])) :global([data-conversation-todo-panel]) {
+.root :global([data-chat-status-layout]) ~ :global([data-composer-seat]) :global([data-conversation-todo-panel]) {
   display: none;
 }
 
