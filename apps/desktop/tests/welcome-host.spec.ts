@@ -124,4 +124,11 @@ describe('desktop welcome Web operations', () => {
     expect(init?.signal).toBeInstanceOf(AbortSignal)
     expect(JSON.parse(init!.body as string)).toMatchObject({ payload: { args: { event } } })
   })
+
+  it('reports the failing RPC and status without including the response body', async () => {
+    const host = transport()
+    const backend = connectDesktopWelcome(url, cookie, host.send)
+    host.send.mockResolvedValueOnce(new Response('private server diagnostic', { status: 431 }))
+    await expect(backend.readLocalePreference()).rejects.toThrow(/^desktop welcome: Web request failed \(settings\/describe, HTTP 431\)$/u)
+  })
 })
