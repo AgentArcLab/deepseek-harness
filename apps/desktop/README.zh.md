@@ -178,12 +178,12 @@ macOS 上自定义菜单保留 Electron 的标准 Window 菜单及应用隐藏�
 签名资源中的 `resources/app.asar/dsh/desktop-runtime.json` 绑定 shell 版本、Electron 的 Node 版本、平台、架构、共享包版本和最终文件清单。启动读取元数据，并检查共享包记录。发布 schema、shell 版本、目标兼容性和文件完整性在打包时验证。只有出现打包校验与实际 Host 诊断无法充分解释的具体安装故障，才重新引入启动时的发布信息比较。首次启动不会把核心包复制到 profile 存储或通过 pnpm 安装核心包。
 
 1. 主窗口在 profile 准备或后端启动前，从打包静态资源于屏幕外加载共享 Web 加载页。共享 profile 初始化创建缺失的 manifest、空用户 patch 与 pnpm workspace 文件，不覆盖现有文件。
-2. 启动 Host 前，Desktop 校验运行时描述符并准备 profile，不改动已安装的包、依赖声明与锁文件。新随包提供的产品 bundle 只加入激活列表一次；用户明确停用的产品与第三方 bundle 在原生恢复和运行时变化后仍保持停用，新随包提供的产品 bundle 只加入激活列表一次激活历史无效时停止启动。Desktop 只删除早期 Link 后端启动写下的 `.dsh-module-fallback` 投影，启动从不运行 pnpm。profile 内的包保持原生优先级，本体包名通过 runtime resolution 解析（[查找顺序](../../.agents/notes/implemented/architecture/2026-09-19-profile-resolution-lookup-order.zh.md)；[清理移除](../../.agents/notes/implemented/simplification/2026-09-19-remove-desktop-profile-core-cleanup.zh.md)）。
+2. 启动 Host 前，Desktop 校验运行时描述符并准备 profile，不改动健康的依赖目录、依赖声明与锁文件。新随包提供的产品 bundle 只加入激活列表一次；用户明确停用的产品与第三方 bundle 在原生恢复和运行时变化后仍保持停用。激活历史无效时停止启动。Desktop 只删除早期 Link 后端启动写下的 `.dsh-module-fallback` 投影。健康 profile 启动不安装依赖或改写激活状态；依赖目录校验与受管恢复使用内置 pnpm，但不会改写密封运行时。profile 内的包保持原生优先级，本体包名通过 runtime resolution 解析（[查找顺序](../../.agents/notes/implemented/architecture/2026-09-19-profile-resolution-lookup-order.zh.md)；[清理移除](../../.agents/notes/implemented/simplification/2026-09-19-remove-desktop-profile-core-cleanup.zh.md)）。
 3. Electron 的 Node 版本、平台或架构变化时保留已安装插件。原生兼容性问题在加载时报错，可通过 pnpm 修复。
-4. 主应用的“插件”页面通过共享[插件管理器](../../packages/boot/plugin-manager/README.zh.md)操作 Desktop profile。包操作使用内置 pnpm 及正常的用户和 profile 配置。
+4. 主应用的“插件”页面通过共享[插件管理器](../../packages/boot/plugin-manager/README.zh.md)操作 Desktop profile。即使 profile 指定了其他 pnpm 版本，包操作仍使用内置 pnpm。
 5. 共享管理器负责安装错误、激活和重启要求。即使 Host 无法启动，原生恢复仍可禁用第三方 bundle。
 
-[Web 插件 UI](../../packages/client/ui-plugin-manager/README.zh.md)负责管理界面。Desktop profile 初始化和恢复保留已安装插件文件。
+在加载有依赖的桌面 profile 前，以及修改插件包前，Desktop 会比较依赖目录记录的 pnpm 主版本和 store 与内置 pnpm 的实际值，并检查必要的包清单与本地 DSH 运行时入口。需要重建时，Desktop 持有 profile 写锁，保留原 `node_modules`，按现有锁文件重装且不运行包脚本。替换通过检查后才保留。重建失败或中断时，Desktop 在包进程停止后还原旧目录。如果插件操作导致依赖目录损坏，Desktop 会报告操作失败，并尝试恢复原依赖。启动修复诊断位于 profile 内的 `.plugin-manager/profile-recovery.log`。[Web 插件 UI](../../packages/client/ui-plugin-manager/README.zh.md)负责管理界面。
 
 Desktop 的致命故障通过原生恢复对话框提供退出、重启、禁用第三方插件并备份 profile patch 后重启，以及获取诊断报告。触发范围、报告位置与内容、近期操作记录和退出限制见[故障恢复与诊断](docs/diagnostics/README.zh.md)。
 

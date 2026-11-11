@@ -2,14 +2,16 @@
 import { once } from 'node:events'
 import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, open, rm } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { isAbsolute, join, resolve } from 'node:path'
 import { execa } from 'execa'
+import semver from 'semver'
 import type { EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import {
   assertBundlePlatform, UnsupportedBundlePlatformError, bundlePatchPaths, initProfile, readProfileManifest,
   resolveBundleDir, resolveProfileDir, loadOverlayPatches, composeEntries, readProfileVersionExemptions,
   evaluatePluginCompatibility, pluginCompatibilityWarning, type ProfileManifest,
+  type ProfileContext,
 } from '@deepseek-ai/dsh-app-boot'
 import { PROFILE_TEMPLATES, DEFAULT_PROFILE_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
 import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
@@ -17,6 +19,10 @@ import { parseInstallSpec } from './install-spec.ts'
 import { awaitTreeGone, leadsOwnGroup, treeAlive, type RunTree } from './run-tree.ts'
 import { incompatiblePlugin } from './failure.ts'
 import type { IncompatiblePlugin, PackageResult, Registry } from './types.ts'
+import {
+  hasProfilePackages, profilePackageIssue, profilePackageRepairPending, quarantineEmptyCoreShadows,
+  replaceProfilePackages, restoreInterruptedProfileRepair, type ProfilePnpmIdentity,
+} from './profile-package-recovery.ts'
 export { setProfileVersionExemption, readProfileVersionExemptions } from '@deepseek-ai/dsh-app-boot'
 
 /** Profile and invocation locations supplied by the launcher. */
@@ -37,6 +43,10 @@ export interface PackageOperationOptions {
   args?: readonly string[]
   /** Application runtime environment, applied only to this package operation. */
   env?: Readonly<Record<string, string>>
+  /** Check and recover the managed Desktop package tree before a mutation. */
+  repairProfile?: boolean
+  /** Unload a removed bundle after preflight but before pnpm writes package files. */
+  beforeRun?: () => Promise<void>
   /** CLI inherits authentication and terminal descriptors; service scrubs secrets and captures output. */
   execution: 'cli' | 'service'
   signal?: AbortSignal
@@ -254,6 +264,155 @@ async function activeRecordedRun(dir: string): Promise<string | undefined> {
   return undefined
 }
 
+const PNPM_PROBE_TIMEOUT_MS = 5_000
+const PNPM_REPAIR_TIMEOUT_MS = 60_000
+const READ_ONLY_COMMANDS = new Set(['list', 'ls', 'outdated', 'why', 'view', 'info', 'search', 'help'])
+
+interface PnpmRunOptions {
+  command?: string | undefined
+  args?: readonly string[] | undefined
+  signal?: AbortSignal | undefined
+}
+
+async function bundledPnpmIdentity(dir: string, options: PnpmRunOptions, env: NodeJS.ProcessEnv): Promise<ProfilePnpmIdentity> {
+  const probe = async (args: string[]) => {
+    const result = await execa(options.command ?? 'pnpm', [...options.args ?? [], ...args], {
+      cwd: dir, env, extendEnv: false, stdin: 'ignore', reject: false, timeout: PNPM_PROBE_TIMEOUT_MS,
+      ...options.signal === undefined ? {} : { cancelSignal: options.signal },
+    })
+    return result.exitCode === 0 && !result.timedOut ? result.stdout.trim().split(/\r?\n/).at(-1) : undefined
+  }
+  const [version, storeDir] = await Promise.all([probe(['--version']), probe(['store', 'path'])])
+  if (version === undefined || semver.valid(version) === null || storeDir === undefined || !isAbsolute(storeDir)) {
+    throw new Error('could not check the bundled pnpm version and store')
+  }
+  return { version, storeDir }
+}
+
+async function reinstallLockedProfile(dir: string, options: PnpmRunOptions, env: NodeJS.ProcessEnv): Promise<void> {
+  const child = execa(options.command ?? 'pnpm', [
+    ...options.args ?? [], 'install', '--frozen-lockfile', '--ignore-scripts', '--prefer-offline',
+    '--config.ignore-pnpmfile=true', '--config.recursive-install=false', '--config.fetch-retries=0',
+    '--config.modules-dir=node_modules', '--config.virtual-store-dir=node_modules/.pnpm',
+    '--config.lockfile-dir=.', '--config.enable-global-virtual-store=false',
+  ], {
+    cwd: dir, env: { ...env, CI: 'true' }, extendEnv: false, stdin: 'ignore', reject: false,
+    killDescendants: true, timeout: PNPM_REPAIR_TIMEOUT_MS,
+    ...options.signal === undefined ? {} : { cancelSignal: options.signal },
+  })
+  const tree = { pid: child.pid, grouped: leadsOwnGroup('service') }
+  let result
+  try {
+    await recordRun(dir, tree)
+    result = await child
+  } catch (error) {
+    if (treeAlive(tree)) {
+      child.kill()
+      await child.catch(() => { /* The package run's original failure is reported below. */ })
+    }
+    throw error
+  } finally {
+    await awaitTreeGone(tree)
+    if (!treeAlive(tree)) await rm(runRecordPath(dir), { force: true })
+  }
+  if (treeAlive(tree)) throw new Error('a repair process is still active; the previous tree is retained for recovery')
+  if (result.exitCode === 0 && !result.timedOut && !result.isCanceled) return
+  const code = /\bERR_PNPM_[A-Z0-9_]+\b/.exec(result.stderr + result.stdout)?.[0]
+  throw new Error(result.timedOut ? 'the locked reinstall timed out' : result.isCanceled ? 'the locked reinstall was cancelled'
+    : `the locked reinstall failed${code === undefined ? '' : ` (${code})`}`)
+}
+
+async function rebuildProfile(
+  dir: string, expected: ProfilePnpmIdentity, options: PnpmRunOptions, env: NodeJS.ProcessEnv, initiallyEmpty = false,
+): Promise<void> {
+  const files = ['pnpm-lock.yaml', 'package.json', 'pnpm-workspace.yaml'].map((name) => {
+    const path = join(dir, name)
+    return { path, text: optionalFile(path) }
+  })
+  if (!initiallyEmpty && files[0]?.text === undefined) throw new Error('a pnpm lockfile is required to restore the existing plugin versions')
+  const restoreInputs = async (): Promise<boolean> => {
+    let changed = false
+    for (const { path, text } of files) {
+      if (optionalFile(path) === text) continue
+      changed = true
+      if (text === undefined) await rm(path, { force: true })
+      else await writeFileAtomic(path, text, { mode: 0o600 })
+    }
+    return changed
+  }
+  await replaceProfilePackages(dir, async () => {
+    try {
+      options.signal?.throwIfAborted()
+      if (!initiallyEmpty) await reinstallLockedProfile(dir, options, env)
+    } catch (error) {
+      if (optionalFile(runRecordPath(dir)) === undefined) await restoreInputs()
+      throw error
+    }
+    if (await restoreInputs()) throw new Error('the locked reinstall attempted to change profile configuration')
+    const issue = profilePackageIssue(dir, expected)
+    if (issue !== undefined) throw new Error(issue)
+  }, async () => await activeRecordedRun(dir) === undefined)
+}
+
+async function checkAndRepairProfile(
+  dir: string, options: PnpmRunOptions, env: NodeJS.ProcessEnv, notice: (text: string) => void | Promise<void>,
+): Promise<ProfilePnpmIdentity> {
+  if (await restoreInterruptedProfileRepair(dir)) await notice('restored the tree retained by an interrupted repair')
+  const expected = await bundledPnpmIdentity(dir, options, env)
+  const issue = profilePackageIssue(dir, expected)
+  if (issue !== undefined) {
+    await notice(`rebuilding the profile package tree: ${issue}`)
+    await rebuildProfile(dir, expected, options, env)
+    await notice(`verified the rebuilt tree with pnpm ${expected.version}`)
+  }
+  return expected
+}
+
+/** Verify a managed Desktop profile before it is loaded, using the same write lock as plugin mutations.
+ * A fresh profile starts without invoking pnpm. If repair fails but the previous tree is retained, the
+ * Host can try that tree. A package writer or an unresolved swap prevents the Host from using the tree.
+ * @param dir Initialized Desktop profile directory.
+ * @param packageManager The bundled executable and its package-only environment.
+ * @param runtimeModules Installation's package directory; when omitted, empty shadows are left alone.
+ * @returns When the tree can be read; rejects when its package writer or interrupted swap has not settled.
+ */
+export async function prepareDesktopProfilePackages(
+  dir: string, packageManager: NonNullable<ProfileContext['packageManager']>, runtimeModules?: string,
+): Promise<void> {
+  const notes: string[] = []
+  try {
+    await withFileLock(join(dir, 'package.json'), async () => {
+      const active = await activeRecordedRun(dir)
+      if (active !== undefined) throw new Error('an earlier package operation is still active')
+      if (!hasProfilePackages(dir)) return
+      try {
+        await checkAndRepairProfile(dir, packageManager, { ...scrubbedParentEnv(), ...packageManager.env }, (text) => { notes.push(text) })
+      } catch (error) {
+        if (profilePackageRepairPending(dir)) throw error
+        if (runtimeModules !== undefined) {
+          const moved = await quarantineEmptyCoreShadows(dir, runtimeModules)
+          if (moved.length > 0) notes.push(`isolated empty core package directories: ${moved.join(', ')}`)
+        }
+        const note = `profile dependency repair: ${error instanceof Error ? error.message : String(error)}; starting with the previous tree`
+        notes.push(note)
+        console.warn(`dsh: ${note}`)
+      }
+    })
+  } catch (error) {
+    notes.push(`profile dependency repair: ${error instanceof Error ? error.message : String(error)}`)
+    throw error
+  } finally {
+    if (notes.length > 0) {
+      try {
+        await writeFileAtomic(join(dir, '.plugin-manager', 'profile-recovery.log'),
+          [new Date().toISOString(), ...notes, ''].join('\n'), { mode: 0o600, dirMode: 0o700 })
+      } catch (error) {
+        console.warn('dsh: could not write the profile dependency repair log', error)
+      }
+    }
+  }
+}
+
 /** pnpm can install plugins through any direct-dependency field. */
 function directDependencies(manifest: ProfileManifest): Record<string, string> {
   const extra = manifest as ProfileManifest & { devDependencies?: Record<string, string>; optionalDependencies?: Record<string, string> }
@@ -320,6 +479,26 @@ export async function runProfilePnpm(
     const bytes = Buffer.from(active)
     return { exitCode: 1, output: bytes.subarray(Math.max(0, bytes.length - options.outputBytes)).toString('utf8'), truncated: bytes.length > options.outputBytes, logPath }
   }
+  const environment = { ...(options.execution === 'cli' ? process.env : scrubbedParentEnv()), ...options.env }
+  const managed = options.repairProfile === true && ['desktop', 'desktop-agentkit-studio'].includes(context.profile)
+    && !READ_ONLY_COMMANDS.has(args.find(argument => !argument.startsWith('-')) ?? '')
+  let expectedPnpm: ProfilePnpmIdentity | undefined
+  let initiallyEmpty = false
+  if (managed) {
+    const note = async (message: string) => {
+      const line = `dsh: ${message}\n`
+      await log.write(line)
+      options.onOutput?.(line, 'stderr')
+    }
+    try {
+      expectedPnpm = await checkAndRepairProfile(dir, options, environment, note)
+      initiallyEmpty = !hasProfilePackages(dir)
+    } catch (error) {
+      const message = `profile dependency repair: ${error instanceof Error ? error.message : String(error)}; plugin change was not started.`
+      await note(message)
+      return { exitCode: 1, output: message.slice(0, options.outputBytes), truncated: message.length > options.outputBytes, logPath }
+    }
+  }
   const before = readProfileManifest('dsh', dir)
   const savedFiles = ['package.json', 'pnpm-lock.yaml'].map(name => ({ path: join(dir, name), text: optionalFile(join(dir, name)) }))
   const beforeDependencies = directDependencies(before)
@@ -333,7 +512,6 @@ export async function runProfilePnpm(
       output = output.subarray(output.length - options.outputBytes)
     }
   }
-  const environment = { ...(options.execution === 'cli' ? process.env : scrubbedParentEnv()), ...options.env }
   const restore = async (): Promise<void> => {
     for (const file of savedFiles) {
       if (file.text === undefined) await rm(file.path, { force: true })
@@ -378,6 +556,7 @@ export async function runProfilePnpm(
     } catch (error) { void error; continue }
   }
   if (preflight.length > 0) return await rejected(preflight, 'nothing was installed')
+  await options.beforeRun?.()
   const cancellation = new AbortController()
   // A service run captures output, so execa terminates the tree it leads when the
   // run is killed: a lifecycle script outlives the pnpm process that started it.
@@ -442,6 +621,7 @@ export async function runProfilePnpm(
   // for a silence bound to observe: it would fire on a healthy run.
   if (collectors.length > 0) armIdle()
   let exitCode: number
+  let clearRunRecord = true
   try {
     await recordRun(dir, { pid: child.pid, grouped })
     // execa resolves its promise only once the piped stdio has ended, so the
@@ -491,6 +671,31 @@ export async function runProfilePnpm(
       options.onOutput?.(diagnostic, 'stderr')
       truncated = Buffer.byteLength(diagnostic) > options.outputBytes
       output = Buffer.from(diagnostic).subarray(0, options.outputBytes)
+    }
+    if (expectedPnpm !== undefined && !treeAlive({ pid: child.pid, grouped })) {
+      let issue: string | undefined
+      try { issue = profilePackageIssue(dir, expectedPnpm) } catch (error) {
+        issue = `could not verify the package tree: ${error instanceof Error ? error.message : String(error)}`
+      }
+      if (issue !== undefined) {
+        exitCode = 1
+        let outcome: string
+        try {
+          await restore()
+          // The original writer has settled. A recovery run owns its own record.
+          await rm(runRecordPath(dir), { force: true })
+          clearRunRecord = false
+          // Rollback still has to complete when the caller cancelled the plugin change.
+          await rebuildProfile(dir, expectedPnpm, { command: options.command, args: options.args }, environment, initiallyEmpty)
+          outcome = 'the previous plugin dependencies were restored'
+        } catch (error) {
+          outcome = `could not verify recovery: ${error instanceof Error ? error.message : String(error)}`
+        }
+        const diagnostic = `\ndsh: plugin change left an invalid package tree (${issue}); ${outcome}.\n`
+        await log.write(diagnostic)
+        options.onOutput?.(diagnostic, 'stderr')
+        append(Buffer.from(diagnostic))
+      }
     }
     // A terminated run's exit status says nothing about what it wrote, so it never reconciles the selection.
     if (exitCode === 0 && !control.stalled) {
@@ -578,7 +783,7 @@ export async function runProfilePnpm(
     control.settled = true
     clearTimeout(idleTimer)
     // This process saw the run end, so no successor has to wait for it.
-    await rm(runRecordPath(dir), { force: true })
+    if (clearRunRecord) await rm(runRecordPath(dir), { force: true })
     await log.close()
   }
   return {
