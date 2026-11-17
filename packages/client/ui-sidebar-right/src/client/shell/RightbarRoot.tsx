@@ -12,7 +12,7 @@ export interface RightbarRootInjected {
   readonly mountView: (reference: SessionReference) => () => void
 }
 
-type RootProps = PropsRuntime<'rightbar'> & PropsRenderSlots<'rightbar.session'> & InjectFace<RightbarRootInjected>
+type RootProps = PropsRuntime<'rightbar'> & PropsRenderSlots<'rightbar.session' | 'rightbar.panel'> & InjectFace<RightbarRootInjected>
 
 function SessionView({ view, visible, SessionProvider, renderSlot, mountView, width, viewportWidth, canShow }:
   Pick<RootProps, 'SessionProvider' | 'renderSlot' | 'mountView' | 'width' | 'viewportWidth' | 'canShow'>
@@ -32,7 +32,10 @@ function SessionView({ view, visible, SessionProvider, renderSlot, mountView, wi
  * @returns the foreground and retained background Sidebars.
  */
 export function RightbarRoot({ usePanelInfo, useViews, ...props }: RootProps) {
-  const visible = usePanelInfo(info => info.activePanelId === null)
+  const panelId = usePanelInfo(info => info.activePanelId)
   const views = useViews(value => value)
-  return <>{views.map(view => <SessionView key={view.sessionId} {...props} view={view} visible={visible} />)}</>
+  const { renderSlot, width, viewportWidth, canShow } = props
+  return <>{views.map(view => <SessionView key={view.sessionId} {...props} view={view} visible={panelId === null} />)}
+    {panelId !== null && renderSlot('rightbar.panel', { panelId, width, viewportWidth, canShow })}
+  </>
 }

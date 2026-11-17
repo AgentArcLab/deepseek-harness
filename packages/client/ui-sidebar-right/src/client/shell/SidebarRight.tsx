@@ -274,7 +274,8 @@ function ExitFullscreenGlyph(): ReactNode {
 }
 
 /** The panel's two controls, placed by the kit at the top-right pane's strip end. */
-function PanelChrome({ sessionId, fullscreen, actions, t, shortcuts, toggleFullscreen }: Pick<PanelProps, 'sessionId' | 'actions' | 't' | 'fullscreen' | 'shortcuts' | 'toggleFullscreen'>): ReactNode {
+/** Native controls shared by Session docks and global-panel docks. */
+export function PanelChrome({ fullscreen, t, shortcuts, toggleFullscreen, collapse }: Pick<PanelProps, 't' | 'fullscreen' | 'shortcuts' | 'toggleFullscreen'> & { collapse: () => void }): ReactNode {
   const next: DockMode = fullscreen ? 'push' : 'fullscreen'
   const modeLabel = fullscreen ? t('chrome.exitFullscreen') : t('chrome.toFullscreen')
   const mode = shortcuts.find(entry => entry.id === 'pane.fullscreen.toggle')
@@ -300,7 +301,7 @@ function PanelChrome({ sessionId, fullscreen, actions, t, shortcuts, toggleFulls
           aria-label={t('chrome.collapseAria')}
           aria-keyshortcuts={toggle?.aria}
           data-sidebar-right-toggle
-          onClick={() => { actions.toggleExpanded(sessionId) }}
+          onClick={collapse}
         >
           <IconPanelLeftOutlineRegular className={css.collapseGlyph} />
         </button>
@@ -371,7 +372,7 @@ function SidebarPanel(panel: PanelProps & { width: number; panelRef: RefObject<H
           keepMounted={tab => retainsBody(tab, types.find(type => type.kind === tab.kind))}
           getTabTriggerProps={panel.getTabTriggerProps} tabMenuOpen={panel.tabMenuOpen}
           chrome={<PanelChrome
-            sessionId={sessionId} fullscreen={fullscreen} actions={actions} t={t}
+            fullscreen={fullscreen} t={t} collapse={() => { actions.toggleExpanded(sessionId) }}
             shortcuts={panel.shortcuts} toggleFullscreen={panel.toggleFullscreen}
           />}
           onRoom={reportRoom}

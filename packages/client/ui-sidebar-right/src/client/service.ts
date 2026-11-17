@@ -40,6 +40,7 @@ import type { FloatRect, LayoutState, PaneId, TabId, TabRecord } from '@deepseek
 import { activeDockPaneId, canSplit, findContentTab, findPaneContentTab, dockPaneIds, findTabPane, getPane } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { BoundActions } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { SidebarRightNavigationParams, SidebarRightResourceParams, SidebarRightTabParamsFor, SidebarRightTabParamsMap } from './contract/params.ts'
 import { contentPrefix, pageAddress } from './contract/seed.ts'
 import type { SidebarRightDestination } from './contract/slots.ts'
@@ -48,6 +49,7 @@ import { canCloseTab, findHostContentTab, type SidebarRightState, type SurfaceSt
 import type { createSidebarRightStore } from './stores.ts'
 import { TabDomain, type PinResource } from './tab-domain.ts'
 import { SidebarTabInventory } from './tab-inventory.ts'
+import { SidebarRightPanelSurfaces } from './panel-surfaces.ts'
 
 /** The seat's bound action set. */
 export type SurfaceActions = BoundActions<ReturnType<typeof createSidebarRightStore>>
@@ -222,6 +224,12 @@ export type SidebarRightCloseHandler = (sessionId: SessionId, tab: TabRecord) =>
 
 /** The outward right-Sidebar face (`ctx.sidebarRight`). */
 export interface ISidebarRight {
+  /** Register the dock for a global panel. @param panelId - main panel key. @returns unregisters the dock. */
+  registerPanelSurface(panelId: MainPanelId): () => void
+  /** Open a global panel tab. @param panelId - main panel key. @param kind - body slot key. @param title - localized tab title. */
+  openPanelTab(panelId: MainPanelId, kind: string, title: string): void
+  /** @param panelId - main panel key. @param expanded - whether to show its dock. */
+  setPanelExpanded(panelId: MainPanelId, expanded: boolean): void
   /**
    * The Session on screen, or `undefined` while none is (a global panel fills
    * the main column, or no Session is selected). It changes before React
@@ -316,6 +324,14 @@ export interface ISidebarRight {
 
 /** Cross-plugin right-Sidebar face (ctx.sidebarRight). */
 export class SidebarRightController implements ISidebarRight {
+  readonly panelSurfaces = new SidebarRightPanelSurfaces()
+
+  /** @inheritdoc ISidebarRight.registerPanelSurface */
+  registerPanelSurface(panelId: MainPanelId): () => void { return this.panelSurfaces.register(panelId) }
+  /** @inheritdoc ISidebarRight.openPanelTab */
+  openPanelTab(panelId: MainPanelId, kind: string, title: string): void { this.panelSurfaces.open(panelId, kind, title) }
+  /** @inheritdoc ISidebarRight.setPanelExpanded */
+  setPanelExpanded(panelId: MainPanelId, expanded: boolean): void { this.panelSurfaces.dock(panelId).setExpanded(expanded) }
   /** Open tab metadata across saved and adopted Sessions, independent of visible seats. */
   readonly openTabs: SidebarTabInventory['source']
   /** The on-screen Session; see {@link ISidebarRight.mounted}. */
