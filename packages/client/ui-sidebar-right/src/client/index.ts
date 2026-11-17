@@ -42,6 +42,7 @@ import { ExpandButton } from './shell/ExpandButton.tsx'
 import { RightbarSeat, type SidebarRightInjected } from './shell/SidebarRight.tsx'
 import { closeWithPaneFocus, openWithPaneFocus } from './shell/close-focus.ts'
 import { RightbarRoot, type RightbarRootInjected } from './shell/RightbarRoot.tsx'
+import { PanelSeat, type PanelSeatInjected } from './shell/PanelSeat.tsx'
 import { SidebarSessionViews } from './session-views.ts'
 import { createSidebarRightController, type SidebarRightController } from './service.ts'
 import { SidebarRightTabRegistry } from './tab-registry.ts'
@@ -190,6 +191,7 @@ export function apply(ctx: ClientContext): void {
   // Unloading aborts every tab occurrence, which releases every pin.
   ctx.effect(() => () => {
     controller.tabDomain.dispose()
+    controller.panelSurfaces.dispose()
     void disposeService()
     void disposeRegistry()
   }, 'ui-sidebar-right: service faces')
@@ -236,12 +238,23 @@ export function apply(ctx: ClientContext): void {
     const disposeSeat = ctx.slots.inject('rightbar', function* () {
       yield ctx.slots.register({
         name: 'rightbar',
-        children: { 'rightbar.session': { kind: 'single', scope: 'session' } },
+        children: { 'rightbar.session': { kind: 'single', scope: 'session' }, 'rightbar.panel': { kind: 'single', scope: 'root' } },
         inject: (): RightbarRootInjected => ({
           hooks: { views: views.source },
           mountView: reference => views.mount(reference),
         }),
       }, RightbarRoot)
+      const panel: PanelSeatInjected = {
+        hooks: { panels: controller.panelSurfaces.source },
+        intentsFor: panelId => controller.panelSurfaces.dock(panelId),
+        close: (panelId) => { controller.setPanelExpanded(panelId, false) },
+        setFullscreen: (panelId, fullscreen) => { controller.panelSurfaces.dock(panelId).setMode(fullscreen ? 'fullscreen' : 'push') },
+        syncPresentation: injected.syncPresentation,
+      }
+      yield ctx.slots.register({
+        name: 'rightbar.panel', locale: NS, inject: () => panel,
+        children: { 'sidebar.right.panel.tab': { kind: 'keyed', scope: 'root' } },
+      }, PanelSeat)
       yield ctx.slots.register({
         name: 'rightbar.session',
         locale: NS,

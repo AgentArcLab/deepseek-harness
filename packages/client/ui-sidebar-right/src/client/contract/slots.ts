@@ -22,7 +22,7 @@
  */
 import type { ShortcutCatalogEntry } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { RightbarOwnerProps } from '@deepseek-ai/dsh-client-ui-layout/client'
+import type { MainPanelId, RightbarOwnerProps } from '@deepseek-ai/dsh-client-ui-layout/client'
 // The locale plugin's own merge carries the shared `common` vocabulary that the
 // lookup chain consults after this namespace misses.
 import type {} from '@deepseek-ai/dsh-client-locale/client'
@@ -39,6 +39,18 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   }
 
   interface SlotMap {
+    /** The dock belonging to the selected global main panel. */
+    'rightbar.panel': {
+      kind: 'single'
+      scope: 'root'
+      owner: RightbarOwnerProps & { readonly panelId: MainPanelId }
+    }
+    /** The active tab body in a global panel's dock. */
+    'sidebar.right.panel.tab': {
+      kind: 'keyed'
+      scope: 'root'
+      owner: { readonly panelId: MainPanelId; readonly active: boolean; readonly fullscreen: boolean }
+    }
     /** Session content selected by the root-scoped right Sidebar controller. */
     'rightbar.session': {
       kind: 'single'

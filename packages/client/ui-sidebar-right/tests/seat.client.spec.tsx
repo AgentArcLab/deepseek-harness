@@ -42,6 +42,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 
 const SESSION = 's-test' as SessionId
 const OTHER = 's-other' as SessionId
+const GLOBAL = 'test-global-panel' as MainPanelId
 const runtimes: SlotTestRuntime[] = []
 let getAnimationsDescriptor: PropertyDescriptor | undefined
 
@@ -75,6 +76,41 @@ function transition(property = 'transform') {
     cancel: () => { state = 'idle'; done.reject(new DOMException('Transition canceled', 'AbortError')) },
   }
 }
+
+it('a global panel gets a native tab and returns the track to the original session on navigation', async () => {
+  const h = await mountSeat()
+  const sessionTab = h.open()
+  function PanelBody({ panelId, fullscreen }: PropsRuntime<'sidebar.right.panel.tab'>) {
+    return <div data-test-panel-tab={panelId} data-fullscreen={fullscreen}>Owner panel body</div>
+  }
+  let release = () => {}
+  await act(async () => {
+    h.runtime.slots.register({ name: 'sidebar.right.panel.tab', key: 'test-global-tab' }, PanelBody)
+    release = h.controller.registerPanelSurface(GLOBAL)
+    h.runtime.panelInfo.set({ activePanelId: GLOBAL })
+    h.controller.openPanelTab(GLOBAL, 'test-global-tab', 'Owner panel')
+  })
+  const panel = () => h.view.container.querySelector(`[data-sidebar-right-panel-owner="${GLOBAL}"]`)
+  expect(panel()?.querySelector('[data-test-panel-tab]')?.textContent).toBe('Owner panel body')
+  expect(panel()?.querySelector('[data-dockkit-tab]')?.textContent).toContain('Owner panel')
+  expect((panel() as HTMLElement).style.width).toBe('420px')
+  expect(h.frame.openRightbar).toHaveBeenLastCalledWith(true, false)
+  expect(h.controller.mounted.getSnapshot()).toBeUndefined()
+  act(() => { h.runtime.panelInfo.set({ activePanelId: null }) })
+  expect(panel()).toBeNull()
+  expect(h.controller.active()).toEqual(sessionTab)
+  act(() => { h.runtime.panelInfo.set({ activePanelId: GLOBAL }) })
+  fireEvent.click(panel()!.querySelector('[data-sidebar-right-mode]')!)
+  expect(panel()?.getAttribute('data-sidebar-right-panel')).toBe('fullscreen')
+  fireEvent.keyDown(document, { key: 'Escape' })
+  expect(panel()?.getAttribute('data-sidebar-right-panel')).toBe('push')
+  fireEvent.click(panel()!.querySelector('[data-sidebar-right-toggle]')!)
+  expect(panel()).toBeNull()
+  expect(h.frame.closeRightbar).toHaveBeenCalled()
+  act(() => { release() })
+  expect(h.controller.panelSurfaces.source.getSnapshot().has(GLOBAL)).toBe(false)
+  expect(() => { h.controller.openPanelTab(GLOBAL, 'test-global-tab', 'stale panel') }).toThrow('no registered dock')
+})
 
 async function mountSeat(viewportWidth = 1440, canShow = true, entryCount = 0, opener = false, keepMounted = false) {
   const runtime = await SlotTestRuntime.create()
