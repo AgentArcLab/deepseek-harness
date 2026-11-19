@@ -166,6 +166,22 @@ describe('DiscoverSection', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
+  it('shows the tarball URL before passing it to the confirmed installer', () => {
+    const url = 'https://downloads.example/dsh-archive-1.0.0.tgz'
+    const { answer, install } = renderTab()
+    const archive = entry('dsh-archive', { title: 'Archive plugin' }, {}, {
+      source: { type: 'tarball', url }, install: { spec: url },
+    })
+    answer(INITIAL_QUERY, { entries: [archive], total: 1 })
+    fireEvent.click(card('dsh-archive').getByRole('button', { name: 'Install Archive plugin' }))
+    const dialog = within(screen.getByRole('dialog', { name: 'Install "Archive plugin"?' }))
+    expect(dialog.getByText(en.factTarball)).toBeTruthy()
+    expect(dialog.getByText(url)).toBeTruthy()
+    expect(install).not.toHaveBeenCalled()
+    fireEvent.click(dialog.getByRole('button', { name: en.install }))
+    expect(install).toHaveBeenCalledExactlyOnceWith({ spec: url, title: 'Archive plugin', version: '1.0.0' })
+  })
+
   it('falls back to the default artwork when an icon fails to load', () => {
     renderTab()
     const image = document.querySelector('[data-market-entry="dsh-a"] img') as HTMLImageElement

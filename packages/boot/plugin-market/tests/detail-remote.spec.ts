@@ -140,6 +140,23 @@ it('reads market entries from their version source and the entry repository', as
   expect(await mirrored.readEntryDetail(INDEX, 'from-npm', '2.0.0', 'en', { npmFileSources: ['npmmirror'] })).toMatchObject({ markdown: '# Mirror' })
 })
 
+it('reads a tarball listing without downloading its archive for details', async () => {
+  const url = 'https://downloads.example/dsh-archive-1.0.0.tgz'
+  const requests = serve({
+    [INDEX]: {
+      format: 1, title: 'Market', plugins: [{
+        name: 'dsh-archive', versions: [{ version: '1.0.0', publishTimestamp: 1, source: { type: 'tarball', url } }],
+      }],
+    },
+  })
+  const { market } = await mount()
+  const listing = await market.search(INDEX, { sort: { kind: 'index' }, offset: 0, limit: 1 })
+  expect(listing.entries[0]?.versions[0]?.install).toEqual({ spec: url })
+  expect(await market.readEntryDetail(INDEX, 'dsh-archive', '1.0.0', 'en')).toEqual({ status: 'none' })
+  expect(requests).toHaveBeenCalledOnce()
+  expect(requests.mock.calls[0]?.[0]).toBe(INDEX)
+})
+
 it('reports unreadable sources as detail-unavailable and keeps other failures', async () => {
   serve({ [INDEX]: index, 'https://cdn.jsdelivr.net/npm/from-npm@2.0.0/locale/en.json': new Error('offline') })
   const { market } = await mount()
