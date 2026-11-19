@@ -1,8 +1,12 @@
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { DESKTOP_HOST_PROTOCOL_VERSION } from '../src/host-protocol.ts'
+import { createPluginProfile, createRuntimeProjectMetadata, readRuntimeProfileBundles } from '../src/project-manager.ts'
+import { readProfileManifest } from '@deepseek-ai/dsh-app-boot'
+import type { ProfileManifest } from '@deepseek-ai/dsh-app-boot'
 import {
   DESKTOP_PACKAGES_DIR,
   DESKTOP_PACKAGE_SET_FILE,
@@ -52,11 +56,52 @@ function packageSetProject(): {
   return { root, dsh, base, host }
 }
 
+function runtimeProfile(root: string) {
+  const manifest = readProfileManifest('dsh', root) as ProfileManifest & {
+    dsh?: { profile?: { defaultPluginIndexUrl?: unknown } }
+  }
+  return manifest.dsh?.profile
+}
+
 afterEach(() => {
+  vi.unstubAllEnvs()
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
 })
 
 describe('desktop core package set', () => {
+  it('carries the configured index and Discover bundle in the packaged runtime profile', () => {
+    const { root } = packageSetProject()
+    const profile = join(root, 'existing-profile')
+    const market = '@deepseek-ai/dsh-experimental-plugin-market-bundle'
+    const index = 'https://market.example.org/index.json'
+    const release = { schemaVersion: 1, version: '1.2.3', hostProtocolVersion: DESKTOP_HOST_PROTOCOL_VERSION,
+      nodeVersion: '24.9.0', pnpmVersion: '11.28.5' } as const
+    vi.stubEnv('DSH_DESKTOP_DEFAULT_PLUGIN_INDEX_URL', '')
+    vi.stubEnv('DSH_DESKTOP_PLUGIN_BUNDLES', '')
+    createRuntimeProjectMetadata(root, release)
+    expect(runtimeProfile(root)).not.toHaveProperty('defaultPluginIndexUrl')
+    expect(readRuntimeProfileBundles(root)).not.toContain(market)
+    createPluginProfile(profile, readRuntimeProfileBundles(root))
+
+    vi.stubEnv('DSH_DESKTOP_DEFAULT_PLUGIN_INDEX_URL', index)
+    createRuntimeProjectMetadata(root, release)
+    expect(runtimeProfile(root)?.defaultPluginIndexUrl).toBe(index)
+    const bundles = readRuntimeProfileBundles(root)
+    for (const location of [profile, join(root, 'fresh-profile')]) {
+      createPluginProfile(location, bundles)
+      expect(readProfileManifest('dsh', location).dsh?.profile?.bundles).toContain(market)
+    }
+  })
+
+  it('refuses a non-HTTPS default index before writing the runtime profile', () => {
+    const { root } = packageSetProject()
+    const release = { schemaVersion: 1, version: '1.2.3', hostProtocolVersion: DESKTOP_HOST_PROTOCOL_VERSION,
+      nodeVersion: '24.9.0', pnpmVersion: '11.28.5' } as const
+    vi.stubEnv('DSH_DESKTOP_DEFAULT_PLUGIN_INDEX_URL', 'http://market.example.org/index.json')
+    expect(() => { createRuntimeProjectMetadata(root, release) }).toThrow('absolute HTTPS URL')
+    expect(existsSync(join(root, 'package.json'))).toBe(false)
+  })
+
   it('pins the direct dsh dependency and every internal package to local tarballs', () => {
     const { root } = packageSetProject()
     const packageSet = verifyDesktopCorePackageSet(root, '1.2.3')

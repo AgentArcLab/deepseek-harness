@@ -22,6 +22,7 @@ import { DesktopAuthenticationEnd, receiveDesktopSecret } from './authentication
 import * as DesktopAuthentication from '@deepseek-ai/dsh-host-authentication-desktop'
 import { desktopPackageManager } from './package-manager.ts'
 import { resolveDesktopWebPort } from './listen-port.ts'
+import { applyDefaultPluginIndex } from './plugin-market-default.ts'
 
 async function main(): Promise<void> {
   const runId = randomUUID() as PluginOperationRunId
@@ -154,6 +155,12 @@ async function main(): Promise<void> {
   if (authentication.signal.aborted) onAuthenticationEnd()
   process.once('disconnect', () => { void stop() })
   const { ctx } = await application
+  // Settings can recompose a settled tree. Finish before the renderer can list sources.
+  try {
+    await applyDefaultPluginIndex(runtimeDir, projectDir, ctx.get('pluginMarket') as Parameters<typeof applyDefaultPluginIndex>[2])
+  } catch (error) {
+    console.warn('Desktop default plugin index setup failed:', error)
+  }
   const canPublish = (): boolean => stopping === undefined && process.connected && !authentication.signal.aborted
   if (!canPublish()) return
   ctx.effect(() => () => {
