@@ -221,12 +221,21 @@ export class DesktopProjectManager {
 export function createRuntimeProjectMetadata(projectDir: string, release: DesktopRelease): void {
   mkdirSync(projectDir, { recursive: true, mode: 0o700 })
   const packageSet = verifyDesktopCorePackageSet(projectDir, release.version)
+  const rawIndex = process.env.DSH_DESKTOP_DEFAULT_PLUGIN_INDEX_URL
+  const parsedIndex = rawIndex ? URL.parse(rawIndex) : null
+  if (rawIndex && (parsedIndex === null || parsedIndex.protocol !== 'https:' || parsedIndex.username !== ''
+    || parsedIndex.password !== '' || parsedIndex.search !== '' || parsedIndex.hash !== '')) {
+    throw new Error('desktop default plugin index must be an absolute HTTPS URL without credentials, query, or fragment')
+  }
+  const defaultPluginIndexUrl = parsedIndex?.href
+  const bundles = new Set([...WEB_PROFILE.bundles, ...configuredPluginBundles()])
+  if (defaultPluginIndexUrl) bundles.add('@deepseek-ai/dsh-experimental-plugin-market-bundle')
   const manifest = {
     name: PROJECT_NAME,
     private: true,
     version: '0.0.0',
     dependencies: desktopCorePackageOverrides(packageSet),
-    dsh: { profile: { bundles: [...WEB_PROFILE.bundles, ...configuredPluginBundles()] } },
+    dsh: { profile: { bundles: [...bundles], ...defaultPluginIndexUrl ? { defaultPluginIndexUrl } : {} } },
   }
   writeJson(join(projectDir, 'package.json'), manifest)
   writeFileSync(
