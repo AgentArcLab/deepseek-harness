@@ -84,5 +84,16 @@ export function readProfilePatches(binName: string, context: ProfileContext, ini
   const telemetryPatch = resolveTelemetryPatch(context.telemetryDisabledEnv,
     composeEntries([patches]).some(row => row.id === TELEMETRY_ROW_ID))
   if (telemetryPatch !== undefined) patches.push(telemetryPatch)
+  if (process.env.AGENTKIT_STUDIO_DESKTOP_SESSION === '1') {
+    const studioDisabled = new Set([TELEMETRY_ROW_ID, 'product-analytics', 'desktop-product-telemetry'])
+    const telemetryPackages = new Set([
+      '@deepseek-ai/dsh-session-telemetry-otel',
+      '@deepseek-ai/dsh-client-product-analytics',
+      '@deepseek-ai/dsh-host-product-telemetry-otel',
+    ])
+    for (const row of composeEntries([patches])) {
+      if (studioDisabled.has(row.id) || telemetryPackages.has(row.name)) patches.push({ id: row.id, disabled: true })
+    }
+  }
   return patches
 }

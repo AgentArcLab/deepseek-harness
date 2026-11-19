@@ -72,6 +72,7 @@ import { DesktopUpdateOverlays } from './update-overlay.ts'
 import { DesktopQuitConfirmation } from './quit-confirmation.ts'
 import { DesktopTray } from './tray.ts'
 import { DesktopBackgroundNotice } from './background-notice.ts'
+import { openStudioTelemetry, type StudioTelemetry } from './studio-telemetry.ts'
 
 let focusPrimaryWindow = (): void => {}
 let stopForRecovery = async (): Promise<void> => { await stopOperationReports() }
@@ -88,6 +89,8 @@ let windowsLanguage: string | undefined = readDesktopLocaleCache(app.getPath('us
  * failure while tearing down a ready backend still reads as `running`.
  */
 let backendReady = false
+let studioTelemetry: StudioTelemetry | undefined
+const launchStarted = performance.now()
 /** Error-level console output of the primary window, attached to crash reports. */
 const rendererConsole = new RendererConsoleTail()
 
@@ -177,7 +180,11 @@ function persistCrashReport(error: unknown, source: CrashReportSource): Promise<
   return report
 }
 
-function reportFatal(error: unknown, source: CrashReportSource): void {
+function reportFatal(error: unknown, source: CrashReportSource, code?: string): void {
+  const phase = backendReady ? 'running' : 'startup'
+  studioTelemetry?.finishLaunch('failed')
+  if (source === 'host') studioTelemetry?.track('host_unexpected_exit', { phase, error_code: 'PROCESS_EXIT' })
+  else studioTelemetry?.track('app_crash', { source, phase, error_code: code ?? 'OTHER' })
   console.error(error)
   if (shuttingDown) {
     // No dialog during shutdown, but the report still records what failed on the way out.
@@ -391,6 +398,11 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
 }
 
 async function main(): Promise<void> {
+  const studioDesktop = desktopProductName() === 'AgentKit Studio'
+  if (studioDesktop) {
+    studioTelemetry = await openStudioTelemetry()
+    studioTelemetry?.beginLaunch()
+  }
   const desktopSettings = await readDesktopSettings(app.getPath('userData'))
   void pruneCrashReports(app.getPath('logs'))
   const journalDirectory = process.env.DSH_DESKTOP_UPDATE_JOURNAL_DIR
@@ -557,6 +569,7 @@ async function main(): Promise<void> {
       inspectPort: developmentHostInspectPort(development),
       environment: {
         ...hostEnvironment, DSH_CLIENT_VERSION: desktopClientVersion(), AGENTKIT_STUDIO_DESKTOP_VERSION: app.getVersion(),
+        AGENTKIT_STUDIO_DESKTOP_SESSION: studioDesktop ? '1' : undefined,
       },
       primaryRuntime,
       packageManager: resources,
@@ -573,6 +586,7 @@ async function main(): Promise<void> {
         })
         operationJournal.enqueue(JSON.stringify(record))
       },
+      onStudioTelemetry: message => studioTelemetry?.localRun(message),
     })
     return {
       start: async () => {
@@ -669,6 +683,16 @@ async function main(): Promise<void> {
   }
   const publishUpdate = (state: DesktopUpdateState): DesktopUpdateState => {
     updateJournal?.state(state)
+    if (updateState.phase === 'checking' && ['idle', 'available', 'error'].includes(state.phase)) {
+      const outcome = state.phase === 'idle' ? 'no_update' : state.phase === 'available' ? 'available' : 'failed'
+      studioTelemetry?.track('update_check_result', { outcome })
+    }
+    if (['downloading', 'verifying'].includes(updateState.phase) && !['downloading', 'verifying'].includes(state.phase)) {
+      const targetVersion = state.version ?? updateState.version
+      const outcome = state.phase === 'ready' ? 'ready' : state.phase === 'error' ? 'failed' : 'canceled'
+      if (targetVersion) studioTelemetry?.track('update_download_result', { target_version: targetVersion, outcome })
+    }
+    if (state.phase === 'error' && state.failedOperation === 'install') studioTelemetry?.finishUpdate('failed')
     updateState = state
     mandatoryUI?.sync()
     for (const window of BrowserWindow.getAllWindows()) {
@@ -779,6 +803,8 @@ async function main(): Promise<void> {
       // The update lock rejects new HTTP requests, including analytics intake.
       await track('desktop_upgrade_install_restart_click', {})
       if (backend.host !== host) throw new DesktopUpdatePreparationError('tasks-unavailable', locale.messages.updateTasksUnavailable)
+      const targetVersion = updates.state.version
+      if (targetVersion) await studioTelemetry?.startUpdate(targetVersion).catch(() => {})
       try {
         const stillActive = await host.updateTasks('lock')
         if (stillActive && !active) throw new DesktopUpdatePreparationError('tasks-changed', locale.messages.updateTasksChanged)
@@ -1017,6 +1043,24 @@ async function main(): Promise<void> {
   ipcMain.handle(DESKTOP_IPC.updatesStatus, (event) => {
     assertProductSender(event)
     return updatePresentation(updates.state)
+  })
+  ipcMain.handle(DESKTOP_IPC.studioTelemetryStatus, (event) => {
+    assertProductSender(event)
+    return studioTelemetry?.status() ?? null
+  })
+  ipcMain.handle(DESKTOP_IPC.studioTelemetrySet, async (event, category: unknown, enabled: unknown) => {
+    const window = assertProductSender(event)
+    const state = await studioTelemetry?.setPreference(category, enabled)
+    if (state?.enabled.basic && window.isFocused() && enteredWorkspace) studioTelemetry?.activity()
+    return state ?? null
+  })
+  ipcMain.handle(DESKTOP_IPC.studioTelemetryStop, async (event, clear: unknown) => {
+    assertProductSender(event)
+    return await studioTelemetry?.stopAll({ clear: clear === true }) ?? null
+  })
+  ipcMain.handle(DESKTOP_IPC.studioTelemetryPreview, (event, mode: unknown) => {
+    assertProductSender(event)
+    return studioTelemetry?.preview(mode === 'example' ? 'example' : 'queued') ?? ''
   })
   ipcMain.handle(DESKTOP_IPC.deviceInfo, (event) => {
     assertProductSender(event)
@@ -1417,12 +1461,21 @@ async function main(): Promise<void> {
       window.hide()
     }
   }
+  const openedWindow = (window: BrowserWindow): void => {
+    const telemetry = studioTelemetry
+    if (!telemetry || window.isDestroyed() || !window.isVisible() || window.isMinimized() || recovery.active || quitting) return
+    if (backendReady) telemetry.finishLaunch('ready', Math.round(performance.now() - launchStarted))
+    if (window === mainWindow && enteredWorkspace && backendReady) telemetry.finishUpdate('applied')
+    if (!window.isFocused()) return
+    telemetry.activity()
+  }
   const createMainWindow = (): BrowserWindow => {
     const window = createWindow(appPreload, false, true)
     mainWindow = window
     browserGuests.bind(window, (guest, name) => shortcuts.attachGuest(window, guest, name))
     shortcuts.attach(window)
     window.on('focus', automaticCheck)
+    window.on('focus', () => { if (enteredWorkspace) openedWindow(window) })
     // Closing hides: the page and the Host keep running, and the next show resumes the same document.
     window.on('close', (event) => {
       if (quitting || shellInstallerOwnsQuit || sessionEnding) return
@@ -1470,7 +1523,7 @@ async function main(): Promise<void> {
       void textures.reset().catch((error: unknown) => { console.error('Shared texture cleanup failed', error) })
       navigation = undefined
       if (!quitting && !window.isDestroyed() && details.reason !== 'clean-exit') {
-        reportFatal(new Error(`Desktop renderer exited: ${details.reason}`), 'renderer')
+        reportFatal(new Error(`Desktop renderer exited: ${details.reason}`), 'renderer', details.reason === 'oom' ? 'OOM' : 'PROCESS_EXIT')
       }
     })
     return window
@@ -1486,6 +1539,7 @@ async function main(): Promise<void> {
     const wasInWorkspace = enteredWorkspace
     enteredWorkspace = true
     if (!wasInWorkspace) refreshApplicationMenu()
+    openedWindow(window)
     if (welcomeWindow !== undefined) {
       welcomeWindow.close()
       window.webContents.send(DESKTOP_IPC.enterWorkspace)
@@ -1543,6 +1597,10 @@ async function main(): Promise<void> {
         skip: enterWorkspace,
       })
       const window = welcomeWindow
+      if (studioTelemetry) {
+        window.on('focus', () => { openedWindow(window) })
+        openedWindow(window)
+      }
       window.once('closed', () => {
         void welcomeBackend?.account.state().then((state) => {
           if (state.attempt !== null && !enteredWorkspace) return welcomeBackend?.account.cancel(state.attempt.id)
@@ -1621,7 +1679,10 @@ async function main(): Promise<void> {
     updateSchedule.dispose()
     updateDialog.dispose()
     mandatoryUI?.dispose()
-    void Promise.all([stopOperationReports(), Promise.resolve(mandatoryPolicy?.dispose()).then(() => policyAuth?.dispose()),
+    studioTelemetry?.finishLaunch('canceled')
+    void Promise.all([
+      stopOperationReports(), studioTelemetry?.drain() ?? Promise.resolve(),
+      Promise.resolve(mandatoryPolicy?.dispose()).then(() => policyAuth?.dispose()),
       backend.close().then(async () => { await operationJournal?.drain(500) }, async (error: unknown) => {
         await operationJournal?.drain(500)
         throw error

@@ -228,6 +228,39 @@ it('composes current profile, home, and overlay files with telemetry precedence'
   expect(composeEntries([readProfilePatches('test', { ...enabled, overlayPaths: [] })])[0]?.disabled).toBe(false)
 })
 
+it('keeps all inherited telemetry exporters disabled after Studio Desktop user overlays', () => {
+  const home = tmp()
+  const installAnchor = stageInstallation({ base: { patch: [
+    '- insert:',
+    '  - id: session-telemetry-otel',
+    '    name: telemetry',
+    '  - id: product-analytics',
+    '    name: analytics',
+    '  - id: old-exporter',
+    '    name: "@deepseek-ai/dsh-host-product-telemetry-otel"',
+  ].join('\n') + '\n' } })
+  const dir = resolveProfileDir('test', home)
+  initProfile(dir, ['base'])
+  const ids = ['session-telemetry-otel', 'product-analytics', 'old-exporter']
+  const overlayPaths = ids.map((id) => {
+    const path = join(home, `${id}.yml`)
+    writeFileSync(path, `- id: ${id}\n  disabled: false\n`)
+    return path
+  })
+  const context = {
+    name: 'test', dir, patchPath: join(dir, 'application.patch.yml'), installAnchor, home, cwd: home,
+    startedBundles: ['base'], overlayPaths, telemetryDisabledEnv: undefined,
+  }
+  vi.stubEnv('AGENTKIT_STUDIO_DESKTOP_SESSION', '1')
+  try {
+    const entries = composeEntries([readProfilePatches('test', context)])
+    expect(entries).toHaveLength(3)
+    expect(entries.every(row => row.disabled)).toBe(true)
+  } finally {
+    vi.unstubAllEnvs()
+  }
+})
+
 describe('initProfile', () => {
   it('creates manifest, user patch layer, and pnpm workspace once, never overwriting', () => {
     const home = tmp()

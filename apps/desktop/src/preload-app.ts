@@ -35,6 +35,12 @@ function createProductApi(): DshDesktopProductApi {
       }) },
     },
     deviceInfo: () => ipcRenderer.invoke(DESKTOP_IPC.deviceInfo) as Promise<string>,
+    telemetry: {
+      status: () => ipcRenderer.invoke(DESKTOP_IPC.studioTelemetryStatus) as ReturnType<DshDesktopProductApi['telemetry']['status']>,
+      set: (category, enabled) => ipcRenderer.invoke(DESKTOP_IPC.studioTelemetrySet, category, enabled) as ReturnType<DshDesktopProductApi['telemetry']['set']>,
+      stop: clear => ipcRenderer.invoke(DESKTOP_IPC.studioTelemetryStop, clear) as ReturnType<DshDesktopProductApi['telemetry']['stop']>,
+      preview: mode => ipcRenderer.invoke(DESKTOP_IPC.studioTelemetryPreview, mode) as Promise<string>,
+    },
     keyboard: {
       closeWindow: revision => ipcRenderer.invoke(DESKTOP_IPC.shortcutsCloseWindow, revision) as Promise<void>,
       subscribe: (listener) => {

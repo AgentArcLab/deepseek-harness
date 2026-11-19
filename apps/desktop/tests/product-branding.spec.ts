@@ -31,6 +31,15 @@ it('ordinary DSH builds keep the official icon and name', () => {
   expect(config.mac.icon).toBe(fileURLToPath(new URL('../resources/icon-macos.png', import.meta.url)))
 })
 
+it('packages Studio telemetry only from an explicit resource input', () => {
+  const studio = createElectronBuilderConfig({
+    ...env, DSH_CLIENT_TITLE: 'AgentKit Studio', DSH_STUDIO_TELEMETRY_RESOURCES: '/tmp/studio-telemetry',
+  }, 'darwin', 'arm64')
+  expect(studio.extraResources).toContainEqual({ from: '/tmp/studio-telemetry', to: 'studio-telemetry' })
+  const official = createElectronBuilderConfig(env, 'darwin', 'arm64')
+  expect(official.extraResources).not.toContainEqual({ from: '/tmp/studio-telemetry', to: 'studio-telemetry' })
+})
+
 it('Studio owns its Electron identity without migrating DSH state', () => {
   const windows = {
     ...env,

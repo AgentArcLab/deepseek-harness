@@ -208,6 +208,8 @@ export interface DesktopHostProcessOptions {
   readonly onPlatformSession?: (session: PlatformSession | null) => void
   /** Diagnostic sink; malformed records are ignored without failing the Host. */
   readonly onPluginOperation?: (record: PluginOperationRecord) => void
+  /** Optional Studio sink for local Run start and terminal statistics. */
+  readonly onStudioTelemetry?: (message: Record<string, unknown>) => void
   /** Feature exchanges attached before the spawned Host sends its first message. */
   readonly channels?: readonly DesktopHostChannel[]
 }
@@ -282,6 +284,11 @@ export class DesktopHostProcess {
       stopping: () => this.stopping,
     }))
     child.on('message', (message: unknown) => {
+      if (typeof message === 'object' && message !== null && 'type' in message && message.type === 'studio-telemetry-run') {
+        try { this.options.onStudioTelemetry?.(message) }
+        catch { /* Telemetry IPC is optional and never drives the Host lifecycle. */ }
+        return
+      }
       if (typeof message === 'object' && message !== null && 'type' in message && message.type === 'plugin-operation') {
         const record = 'record' in message ? parsePluginOperationRecord(message.record) : undefined
         if (record !== undefined && record.runId === this.runId) {

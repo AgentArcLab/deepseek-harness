@@ -42,6 +42,10 @@ export const DESKTOP_IPC = {
   updatesStatus: 'dsh-desktop:updates-status',
   updatesOpen: 'dsh-desktop:updates-open',
   updatesPresentation: 'dsh-desktop:updates-presentation',
+  studioTelemetryStatus: 'dsh-desktop:studio-telemetry-status',
+  studioTelemetrySet: 'dsh-desktop:studio-telemetry-set',
+  studioTelemetryStop: 'dsh-desktop:studio-telemetry-stop',
+  studioTelemetryPreview: 'dsh-desktop:studio-telemetry-preview',
   nativeThemeSet: 'dsh-desktop:native-theme-set',
   windowFullscreen: 'dsh-desktop:window-fullscreen',
   windowsAppearance: 'dsh-desktop:windows-appearance',
@@ -97,6 +101,25 @@ export interface DesktopUpdatePresentation {
   readonly configurationError?: DesktopChannelState['error']
 }
 
+export type StudioTelemetryCategory = 'basic' | 'crash' | 'run'
+export interface StudioTelemetryStatus {
+  readonly available: boolean
+  readonly defaultBasic: boolean
+  readonly selfHosted: boolean
+  readonly noticePending: boolean
+  readonly endpoint: string | null
+  readonly enabled: Record<StudioTelemetryCategory, boolean>
+  readonly installId: string | null
+  readonly queued: number
+  readonly diagnostics: {
+    readonly send_failed: number
+    readonly queue_drop: number
+    readonly rejected: number
+    readonly storage: number
+    readonly export: number
+  }
+}
+
 /** Product documents cannot supply update versions, package URLs, or installation authorization. */
 export interface DshDesktopProductApi {
   readonly fileActions: DesktopFileActions
@@ -120,6 +143,12 @@ export interface DshDesktopProductApi {
     status(): Promise<DesktopUpdatePresentation>
     open(): Promise<void>
     subscribe(listener: (state: DesktopUpdatePresentation) => void): () => void
+  }
+  readonly telemetry: {
+    status(): Promise<StudioTelemetryStatus | null>
+    set(category: StudioTelemetryCategory, enabled: boolean): Promise<StudioTelemetryStatus | null>
+    stop(clear: boolean): Promise<StudioTelemetryStatus | null>
+    preview(mode?: 'queued' | 'example'): Promise<string>
   }
 }
 

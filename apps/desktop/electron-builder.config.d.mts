@@ -17,7 +17,7 @@ export interface DesktopElectronBuilderConfig {
   })[]
   readonly extraMetadata: { readonly name?: string; readonly dshDesktopAppId: string }
   readonly asarUnpack: readonly string[]
-  readonly extraResources: readonly { readonly from: string, readonly to: 'runtime' | 'icon.png' | 'tray.ico' }[]
+  readonly extraResources: readonly { readonly from: string, readonly to: 'runtime' | 'icon.png' | 'tray.ico' | 'studio-telemetry' }[]
   readonly mac: {
     readonly icon: string
     readonly extendInfo: {
