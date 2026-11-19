@@ -197,6 +197,16 @@ ${HTTP_HOST}`)
     } finally { warning.mockRestore() }
   })
 
+  it('forwards Studio telemetry IPC without changing Host lifecycle', async () => {
+    const runtime = projectWithHost(`process.send({ type: 'studio-telemetry-run', eventName: 'synthetic.run' })\n${HTTP_HOST}`)
+    const sink = vi.fn()
+    const host = new DesktopHostProcess(process.execPath, runtime, runtime, { onStudioTelemetry: sink })
+    hosts.push(host)
+    await host.start()
+    expect(sink).toHaveBeenCalledExactlyOnceWith({ type: 'studio-telemetry-run', eventName: 'synthetic.run' })
+    await host.stop()
+  })
+
   it('correlates authorized file resources and rejects Host denial over private IPC', async () => {
     const host = hostProcess(projectWithHost())
     await host.start()

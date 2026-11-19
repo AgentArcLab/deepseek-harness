@@ -176,6 +176,8 @@ export function createElectronBuilderConfig(
     extraResources: [
       { from: buildPaths.runtime, to: 'runtime' },
       { from: productIcon || fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)), to: 'icon.png' },
+      ...(productName === 'AgentKit Studio' && env.DSH_STUDIO_TELEMETRY_RESOURCES
+        ? [{ from: env.DSH_STUDIO_TELEMETRY_RESOURCES, to: 'studio-telemetry' }] : []),
       // Windows tray bitmaps; macOS keeps the Dock and ships no menu bar icon.
       ...(packagesWindows ? [{ from: productTrayIcon || fileURLToPath(new URL('../resources/tray-windows.ico', import.meta.url)), to: 'tray.ico' }] : []),
     ],
