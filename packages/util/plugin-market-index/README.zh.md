@@ -32,7 +32,7 @@ kind: "package-library"
 
 在插件元数据中，`null` 表示不可用：元数据对象及其字段按缺省输入归一化，值为 null 的排序值会被省略。数值零会被保留。生成器省略不可用的元数据和值。未知的对象字段会被忽略，但已声明的映射条目、已知字段和来源判别字段仍会校验。
 
-使用 `marketInstallTarget(name, version)` 安装一个版本：它返回精确的 pnpm spec（npm 为 `name@version`，Git 为固定到提交、可带 `path:` 参数的 `git+https` URL），该版本指定了 registry 时还返回首先询问的 registry。
+使用 `marketInstallTarget(name, version)` 安装一个版本：它返回 pnpm spec。npm 使用 `name@version` 并返回版本指定的注册表。Git 使用固定提交的 `git+https` URL，可带 `path:` 参数。tarball 使用 HTTPS 下载地址。
 
 -----
 

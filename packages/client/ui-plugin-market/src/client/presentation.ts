@@ -79,7 +79,7 @@ export function presentedVersion(entry: MarketListingEntry): MarketListingVersio
 
 /** One fact about where an entry installs from, keyed for its localized label. */
 export interface SourceFact {
-  readonly kind: 'package' | 'registry' | 'repository' | 'commit' | 'directory'
+  readonly kind: 'package' | 'registry' | 'repository' | 'commit' | 'directory' | 'tarball'
   readonly value: string
 }
 
@@ -87,21 +87,22 @@ export interface SourceFact {
  * List where a version installs from, so users can check its origin before installing.
  * @param name - the entry's package name.
  * @param version - the version to install.
- * @returns the npm package and registry, or the repository, full commit, and package directory.
+ * @returns npm package and registry, Git repository and commit details, or the tarball URL.
  */
 export function sourceFacts(name: string, version: MarketListingVersion): SourceFact[] {
   const { source } = version
-  if (source.type === 'npm') {
-    return [
+  switch (source.type) {
+    case 'npm': return [
       { kind: 'package', value: `${name}@${version.version}` },
       ...source.registry === undefined ? [] : [{ kind: 'registry' as const, value: source.registry }],
     ]
+    case 'git': return [
+      { kind: 'repository', value: source.url },
+      { kind: 'commit', value: source.commit },
+      ...source.path === undefined ? [] : [{ kind: 'directory' as const, value: source.path }],
+    ]
+    case 'tarball': return [{ kind: 'tarball', value: source.url }]
   }
-  return [
-    { kind: 'repository', value: source.url },
-    { kind: 'commit', value: source.commit },
-    ...source.path === undefined ? [] : [{ kind: 'directory' as const, value: source.path }],
-  ]
 }
 
 /**

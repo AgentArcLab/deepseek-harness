@@ -236,7 +236,7 @@ describe('parseMarketIndex', () => {
   it('rejects malformed sources', () => {
     const at = '$.plugins[0].versions[0].source'
     const npm = (fields: Record<string, unknown>): string => versionRejection({ source: { type: 'npm', ...fields } })
-    expect(versionRejection({ source: { type: 'tarball' } })).toBe(`${at}.type must be "npm" or "git"`)
+    expect(versionRejection({ source: { type: 'unknown' } })).toBe(`${at}.type must be "npm", "git", or "tarball"`)
     expect(npm({ registry: 'not a url' })).toBe(`${at}.registry must be an absolute URL`)
     expect(npm({ registry: 'ftp://registry.example/' })).toBe(`${at}.registry must use https: or http:`)
     expect(npm({ registry: 'https://user:pw@registry.example/' })).toBe(`${at}.registry must not contain credentials`)
@@ -293,6 +293,37 @@ describe('parseMarketIndex', () => {
   it('rejects a file-origin icon resolved against a file index', () => {
     expect(() => parseMarketIndex(document({ plugins: [entry({ icon: 'a.png' })] }), 'file:///srv/index.json'))
       .toThrow('$.plugins[0].icon must resolve to https or the index origin')
+  })
+})
+
+describe('tarball sources', () => {
+  it.each(['dsh-foo-1.2.3.tgz', 'dsh-foo-1.2.3.tar.gz'])('uses the archive URL for %s without a registry override', (file) => {
+    const url = `https://downloads.example/${file}`
+    const plugin = entry({ versions: [npmVersion({ source: { type: 'tarball', url } })] })
+    const [listed] = parseMarketIndex(document({ plugins: [plugin] }), INDEX_URL).plugins
+    const version = listed?.versions[0]
+    if (listed === undefined || version === undefined) throw new Error('archive version was not listed')
+    expect(version.source).toEqual({ type: 'tarball', url })
+    expect(marketInstallTarget(listed.name, version)).toEqual({ spec: url })
+  })
+
+  it('refuses a download URL with credentials', () => {
+    const url = new URL('https://downloads.example/dsh-foo.tgz')
+    url.username = 'user'
+    url.password = 'pw'
+    expect(versionRejection({ source: { type: 'tarball', url: url.href } }))
+      .toBe('$.plugins[0].versions[0].source.url must not contain credentials')
+  })
+
+  it.each([
+    ['./dsh-foo.tgz', 'must be an absolute URL'],
+    ['file:///tmp/dsh-foo.tgz', 'must use https:'],
+    ['http://downloads.example/dsh-foo.tgz', 'must use https:'],
+    ['https://downloads.example/dsh-foo.tgz?signature=example', 'must not contain a query or fragment'],
+    ['https://downloads.example/dsh-foo.tgz#v1', 'must not contain a query or fragment'],
+    ['https://downloads.example/dsh-foo.zip', 'must end in .tgz or .tar.gz'],
+  ])('rejects %s', (url, reason) => {
+    expect(versionRejection({ source: { type: 'tarball', url } })).toBe(`$.plugins[0].versions[0].source.url ${reason}`)
   })
 })
 

@@ -32,7 +32,7 @@ For HTTP or HTTPS indexes, the parser resolves relative `icon` references agains
 
 Within plugin metadata, `null` means unavailable: the metadata object and its fields normalize like absent input, and null sort values are omitted. Numeric zero is retained. Generators omit unavailable metadata and values. Unknown object fields are ignored, while declared map entries, known fields, and source discriminators remain validated.
 
-Install one version with `marketInstallTarget(name, version)`: it returns the exact pnpm spec, `name@version` for npm and a commit-pinned `git+https` URL with an optional `path:` parameter for Git, and the registry to ask first when the version names one.
+Install one version with `marketInstallTarget(name, version)`: it returns the pnpm spec. npm uses `name@version` and the registry if specified. Git uses a commit-pinned `git+https` URL with an optional `path:` parameter. A tarball uses its HTTPS download URL.
 
 -----
 

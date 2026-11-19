@@ -204,7 +204,13 @@ function source(value: unknown, path: string): MarketSource {
       const packageDir = optional(object, 'path', path, packagePath)
       return { type: 'git', url: gitUrl(object.url, `${path}.url`), commit, ...packageDir === undefined ? {} : { path: packageDir } }
     }
-    default: return fail(`${path}.type`, 'must be "npm" or "git"')
+    case 'tarball': {
+      const at = `${path}.url`
+      const url = httpUrl(object.url, at, ['https:'])
+      if (!/\.(?:tgz|tar\.gz)$/iu.test(url.pathname)) fail(at, 'must end in .tgz or .tar.gz')
+      return { type: 'tarball', url: url.href }
+    }
+    default: return fail(`${path}.type`, 'must be "npm", "git", or "tarball"')
   }
 }
 
@@ -321,15 +327,20 @@ export function parseMarketIndex(value: unknown, indexUrl: string): MarketIndex 
 }
 
 /**
- * Build the arguments that install one exact version: `name@version` for npm, and a `git+https` URL pinned to the
- * commit, with pnpm's `path:` parameter for a package directory, for Git.
+ * Build the install arguments for a listed version: `name@version` for npm, a commit-pinned `git+https` URL
+ * with an optional package directory for Git, or the URL of a tarball.
  * @param name - the plugin's package name.
  * @param version - a validated version of that plugin.
  * @returns the install spec and the registry to ask first, when the version names one.
  */
 export function marketInstallTarget(name: string, version: Pick<MarketVersion, 'version' | 'source'>): MarketInstallTarget {
   const { source: from } = version
-  if (from.type === 'npm') return { spec: `${name}@${version.version}`, ...from.registry === undefined ? {} : { registry: from.registry } }
-  const repository = from.url.endsWith('.git') ? from.url : `${from.url}.git`
-  return { spec: `git+${repository}#${from.commit}${from.path === undefined ? '' : `&path:/${from.path}`}` }
+  switch (from.type) {
+    case 'npm': return { spec: `${name}@${version.version}`, ...from.registry === undefined ? {} : { registry: from.registry } }
+    case 'git': {
+      const repository = from.url.endsWith('.git') ? from.url : `${from.url}.git`
+      return { spec: `git+${repository}#${from.commit}${from.path === undefined ? '' : `&path:/${from.path}`}` }
+    }
+    case 'tarball': return { spec: from.url }
+  }
 }
