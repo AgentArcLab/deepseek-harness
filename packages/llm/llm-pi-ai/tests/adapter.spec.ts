@@ -15,6 +15,7 @@ import { PiAiAdapter } from '@deepseek-ai/dsh-llm-pi-ai'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { getBuiltinModels } from '@earendil-works/pi-ai/providers/all'
 import { DEFAULT_IMAGE_OFFLOAD_COUNT_QUANTUM, DEFAULT_MAX_REQUEST_IMAGE_BYTES, DEFAULT_MAX_REQUEST_IMAGES, resolveProfiles } from '../src/config.ts'
+import { getSupportedThinkingLevels } from '../src/catalog.ts'
 import { memoryAuth } from './auth-double.ts'
 import { assemble } from './assemble.ts'
 import { anthropicTextEvents, closeMockServers, mockServer, textEvents } from './mock-server.ts'
@@ -710,6 +711,68 @@ describe('provider profile lifecycle', () => {
         defaultEffort: brandString<ReasoningEffortId>('high'),
       },
     })
+  })
+
+  it('uses each model’s default for selection and dispatch on a shared route', async () => {
+    vi.stubEnv('PI_TEST_KEY', 'test-key')
+    const server = await mockServer(Array.from({ length: 4 }, () => ({ events: textEvents })))
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    const provider = 'acme-gateway'
+    const reasoningEfforts = { low: 'low', high: 'high' }
+    await ctx.plugin(LlmPiAi, {
+      providers: {
+        [provider]: {
+          apiKeyEnv: 'PI_TEST_KEY',
+          api: 'openai-completions',
+          baseURL: `${server.url}/v1`,
+          models: [
+            { id: 'fast', reasoningEfforts, defaultReasoningEffort: 'low' },
+            { id: 'careful', reasoningEfforts, defaultReasoningEffort: 'high' },
+            { id: 'plain' },
+          ],
+        },
+      },
+    })
+
+    await expect(ctx.llm.resolveModelInfo(provider, 'fast')).resolves.toMatchObject({ reasoning: { defaultEffort: 'low' } })
+    await expect(ctx.llm.resolveModelInfo(provider, 'careful')).resolves.toMatchObject({ reasoning: { defaultEffort: 'high' } })
+    expect((await ctx.llm.resolveModelInfo(provider, 'plain')).reasoning).toBeUndefined()
+    await assemble(ctx, { provider, model: 'fast', messages: [] })
+    await assemble(ctx, { provider, model: 'careful', messages: [] })
+    await assemble(ctx, { provider, model: 'careful', reasoningEffort: brandString<ReasoningEffortId>('low'), messages: [] })
+    await assemble(ctx, { provider, model: 'plain', messages: [] })
+    expect(server.requests).toMatchObject([
+      { model: 'fast', reasoning_effort: 'low' },
+      { model: 'careful', reasoning_effort: 'high' },
+      { model: 'careful', reasoning_effort: 'low' },
+      { model: 'plain' },
+    ])
+    expect(server.requests[3]).not.toHaveProperty('reasoning_effort')
+  })
+
+  it('uses a bundled models.dev level for a per-model default and explicit selection', async () => {
+    vi.stubEnv('PI_TEST_KEY', 'test-key')
+    const server = await mockServer([{ events: textEvents }, { events: textEvents }])
+    const [catalogModel] = getBuiltinModels('deepseek')
+    if (catalogModel === undefined) throw new Error('the bundled catalog ships no deepseek model')
+    const effort = getSupportedThinkingLevels(catalogModel).at(-1)
+    if (effort === undefined) throw new Error('the bundled model offers no reasoning levels')
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    await ctx.plugin(LlmPiAi, {
+      providers: {
+        deepseek: {
+          apiKeyEnv: 'PI_TEST_KEY', baseURL: `${server.url}/v1`,
+          modelOverrides: { [catalogModel.id]: { defaultReasoningEffort: effort } },
+        },
+      },
+    })
+
+    await expect(ctx.llm.resolveModelInfo('deepseek', catalogModel.id)).resolves.toMatchObject({ reasoning: { defaultEffort: effort } })
+    await assemble(ctx, { provider: 'deepseek', model: catalogModel.id, messages: [] })
+    await assemble(ctx, { provider: 'deepseek', model: catalogModel.id, reasoningEffort: brandString<ReasoningEffortId>('low'), messages: [] })
+    expect(server.requests).toMatchObject([{ reasoning_effort: effort }, { reasoning_effort: 'low' }])
   })
 
   it('sends the declared wire spelling and refuses undeclared levels before network I/O', async () => {
