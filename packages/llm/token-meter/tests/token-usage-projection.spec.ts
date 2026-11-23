@@ -360,6 +360,48 @@ function appendAssistant(
 }
 
 describe('contextPressure session projection', () => {
+  it('uses the latest Harness request and its own window while retaining cumulative billing usage', async () => {
+    const { ctx, session } = await harness()
+    const engine = (runId: string, kind: string, facts: { contextWindow?: number; inputTokens?: number } = {}) =>
+      Reflect.apply(session.append, session, [runId === 'older' ? 'plugin:agentkit/native-engine-event' : 'agentkit/native-engine-event', {
+        runId,
+        ...(facts.contextWindow === undefined ? {} : { contextWindow: facts.contextWindow }),
+        event: { schema: 'agentkit.engine-event/v1', kind,
+          ...(facts.inputTokens === undefined ? {} : { usage: { inputTokens: facts.inputTokens } }) },
+      }, { ignorable: true }])
+
+    session.append('turn/start', { turn: 1 })
+    startStep(session, 1, 1)
+    recordContext(session, 'catalog', 1_048_576)
+    engine('native', 'run.started', { contextWindow: 128_000 })
+    expect(pressure(ctx, session)).toEqual({ contextWindow: 128_000 })
+    engine('native', 'model.completed', { inputTokens: 69_000 })
+    expect(pressure(ctx, session)).toEqual({ contextWindow: 128_000, pressureTokens: 69_000 })
+    engine('native', 'context.summary_completed', { inputTokens: 81_000 })
+    engine('native', 'model.completed', { inputTokens: 0 })
+    engine('other', 'model.completed', { inputTokens: 90_000 })
+    expect(pressure(ctx, session)).toEqual({ contextWindow: 128_000, pressureTokens: 69_000 })
+    engine('native', 'model.completed', { inputTokens: 42_000 })
+    finalUsage(session, { inputTokens: 680_000, cacheReadTokens: 700_000, outputTokens: 30_000 }, 1, 1)
+    expect(pressure(ctx, session)).toEqual({ contextWindow: 128_000, pressureTokens: 42_000 })
+    expect(projected(ctx, session)).toMatchObject({ uncachedInputTokens: 680_000, cacheReadTokens: 700_000 })
+    session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+
+    session.append('turn/start', { turn: 2 })
+    startStep(session, 2, 1)
+    engine('older', 'run.started')
+    engine('older', 'model.completed', { inputTokens: 21_000 })
+    finalUsage(session, { inputTokens: 1_100_000, outputTokens: 30 }, 2, 1)
+    expect(pressure(ctx, session)).toEqual({ pressureTokens: 21_000 })
+    session.append('turn/end', { turn: 2, reason: { kind: 'completed' } })
+
+    session.append('turn/start', { turn: 3 })
+    startStep(session, 3, 1)
+    recordContext(session, 'ordinary', 64_000)
+    usageChunk(session, { inputTokens: 1_000, outputTokens: 10 }, 3, 1)
+    expect(pressure(ctx, session)).toEqual({ contextWindow: 64_000, pressureTokens: 1_000, projectedTokens: 1_000 })
+  })
+
   it('serves no pressure or capacity for an empty log', async () => {
     const { ctx, session } = await harness()
     expect(ctx.tokenMeter.contextPressure(session)).toEqual({})
