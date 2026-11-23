@@ -85,12 +85,29 @@ function usageOf(event: SessionEvent): TokenUsage | undefined {
   return lastAssistantStreamChunk(event.data.stream, 'usage')?.usage
 }
 
+const positiveTokenCount = z.number().int().positive()
+const nativeContextSchema = z.object({
+  runId: z.string().min(1),
+  contextWindow: positiveTokenCount.optional(),
+  inputTokens: positiveTokenCount.optional(),
+}).strict()
+const nativeEngineEventSchema = z.object({
+  runId: z.string().min(1),
+  contextWindow: positiveTokenCount.optional(),
+  event: z.object({
+    schema: z.literal('agentkit.engine-event/v1'),
+    kind: z.enum(['run.started', 'model.completed']),
+    usage: z.object({ inputTokens: positiveTokenCount }).optional(),
+  }),
+})
+
 /** The context-pressure state schema and source of its inferred type. */
 const contextPressureStateSchema = z.object({
   contextWindow: z.number().int().positive().optional(),
   pressureTokens: z.number().int().nonnegative().optional(),
   surfaceTokens: z.number().int().nonnegative(),
   sampledSurfaceTokens: z.number().int().nonnegative().optional(),
+  nativeContext: nativeContextSchema.optional(),
   claim: z.object({
     start: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).transform(SessionSeq),
     end: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).transform(SessionSeq),
@@ -171,7 +188,28 @@ export const contextPressureProjectionDefinition = {
   init: () => ({ surfaceTokens: 0 }),
   apply: (state, event) => {
     const fold = foldSurfaceProjection(state.claim, event)
+    const eventType: string = event.type
     let next = state
+    if (event.type === 'turn/start' && state.nativeContext !== undefined) {
+      const { nativeContext: _previousTurn, ...ordinaryContext } = state
+      next = ordinaryContext
+    }
+    // Studio stores per-request Harness facts as ignorable events. Its Assistant
+    // settlement also contains aggregate billing usage for all calls in the Run.
+    if ((eventType === 'agentkit/native-engine-event' || eventType === 'plugin:agentkit/native-engine-event')
+      && event.ignorable === true) {
+      const parsed = nativeEngineEventSchema.safeParse(event.data)
+      if (parsed.success) {
+        const { runId, contextWindow, event: frame } = parsed.data
+        const active = next.nativeContext
+        if (frame.kind === 'run.started' && active?.runId !== runId) {
+          next = { ...next, nativeContext: { runId, ...contextWindow === undefined ? {} : { contextWindow } } }
+        } else if (frame.kind === 'model.completed' && active?.runId === runId && frame.usage !== undefined
+          && active.inputTokens !== frame.usage.inputTokens) {
+          next = { ...next, nativeContext: { ...active, inputTokens: frame.usage.inputTokens } }
+        }
+      }
+    }
     if (event.type === 'request/context') {
       const contextWindow = event.data.contextWindow
       if (contextWindow !== state.contextWindow) {
@@ -183,7 +221,7 @@ export const contextPressureProjectionDefinition = {
         }
       }
     }
-    const usage = usageOf(event)
+    const usage = next.nativeContext === undefined ? usageOf(event) : undefined
     if (usage !== undefined) {
       const pressureTokens = pressureFrom(usage)
       if (pressureTokens !== next.pressureTokens || next.sampledSurfaceTokens !== next.surfaceTokens) {
@@ -201,13 +239,21 @@ export const contextPressureProjectionDefinition = {
   },
   wire: {
     viewSchema: pressureSchema,
-    view: ({ contextWindow, pressureTokens, surfaceTokens, sampledSurfaceTokens }) => ({
-      ...contextWindow === undefined ? {} : { contextWindow },
-      ...pressureTokens === undefined ? {} : { pressureTokens },
-      ...pressureTokens === undefined || sampledSurfaceTokens === undefined
-        ? {}
-        : { projectedTokens: Math.max(0, pressureTokens + surfaceTokens - sampledSurfaceTokens) },
-    }),
+    view: ({ nativeContext, contextWindow, pressureTokens, surfaceTokens, sampledSurfaceTokens }) => {
+      if (nativeContext !== undefined) {
+        return {
+          ...nativeContext.contextWindow === undefined ? {} : { contextWindow: nativeContext.contextWindow },
+          ...nativeContext.inputTokens === undefined ? {} : { pressureTokens: nativeContext.inputTokens },
+        }
+      }
+      return {
+        ...contextWindow === undefined ? {} : { contextWindow },
+        ...pressureTokens === undefined ? {} : { pressureTokens },
+        ...pressureTokens === undefined || sampledSurfaceTokens === undefined
+          ? {}
+          : { projectedTokens: Math.max(0, pressureTokens + surfaceTokens - sampledSurfaceTokens) },
+      }
+    },
     summary: false,
   },
 } satisfies ProjectionDefinition<'contextPressure', ContextPressureState>
