@@ -11,10 +11,10 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { PluginInstallFailureKind, Registry } from '@deepseek-ai/dsh-api-remotes/client'
 import {
-  Button, DetailDocument, useDetailDocumentLabels, IconCheckCircleFillRegular, IconChevronDownOutlineRegular, IconChevronLeftOutlineMedium,
-  IconChevronRightOutlineRegular, IconCloseOutlineMedium,
+  Button, DetailDocument, useDetailDocumentLabels, IconBranchOutlineMedium, IconCheckCircleFillRegular, IconChevronDownOutlineRegular,
+  IconChevronLeftOutlineMedium, IconChevronRightOutlineRegular, IconCloseOutlineMedium,
   IconDownloadOutlineRegular, IconInfoOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, IconTrashOutlineRegular,
-  IconWarningOutlineRegular, Input, Menu, MenuItemButton, Modal, pointerModality,
+  IconSparkleMedium, IconWarningOutlineRegular, Input, Menu, MenuItemButton, Modal, pointerModality,
   PluginArtworkDefault, PluginArtworkLoop, PluginArtworkSearch, PluginArtworkSubagent, PluginArtworkTerminal,
   SegmentedTabs, StateDot, Switch, Tag, TerminalBlock, Toast, Tooltip, useDismissOnOutsidePointer,
   type IconProps, type StateDotState, type TerminalBlockLabels,
@@ -35,7 +35,7 @@ import {
   type InstallInputError, type InstallState, type InstallSubject, type PackageRow, type PackageView,
   type PluginManagerFace, type PluginManagerState, type RegistryChoice, type VersionCheck,
 } from './manager-store.ts'
-import { managementText, noticeText, packageText, registryText, restartText, rowText, type Translate } from './presentation.ts'
+import { isBuiltInRouteMind, managementText, noticeText, packageText, registryText, restartText, rowText, type Translate } from './presentation.ts'
 import type { PluginPackageRef, PluginRowRef, PluginsSubject } from './slot-contract.ts'
 import type { ConfigPageForm, ManagedItemDetailPresentation } from './slot-contract.ts'
 import { ManagedVersionSection, UpdateDialog, VersionSection } from './versions.tsx'
@@ -222,6 +222,11 @@ const ITEM_ARTWORK = new Map<string, (props: IconProps) => ReactNode>([
   ['agent-loop', PluginArtworkLoop],
   ['subagent', PluginArtworkSubagent],
   ['web-search', PluginArtworkSearch],
+  ['agentkit-star-harness', () => (
+    <span className={`${css.studioArtwork} ${css.starHarnessArtwork}`} data-studio-plugin-artwork="star-harness">
+      <IconSparkleMedium size={18} />
+    </span>
+  )],
 ])
 
 /** An official plugin's card and page artwork; plugins without their own get the default. */
@@ -241,6 +246,15 @@ function PackageArtwork({ src, row = false, size = row ? ROW_ARTWORK_SIZE : CARD
   return src === undefined || src === failedSource
     ? <Fallback size={size} />
     : <img className={css.packageImage} src={src} width={size} height={size} alt="" onError={() => { setFailedSource(src) }} />
+}
+
+/** Use the same product artwork on the list and the package detail page. */
+function bundleArtwork(pkg: PackageView): ReactNode {
+  return isBuiltInRouteMind(pkg) ? (
+    <span className={`${css.studioArtwork} ${css.routeMindArtwork}`} data-studio-plugin-artwork="routemind">
+      <IconBranchOutlineMedium size={18} />
+    </span>
+  ) : <PackageArtwork key={pkg.meta?.icon} src={pkg.meta?.icon} />
 }
 
 /** A row's switch: locked, saying why, when the Host refuses to address the row through the profile patch. */
@@ -374,12 +388,13 @@ function RowsSection({ rows, t, resolveText, toggle, configure, stateLabel }: {
 }
 
 /** Declared install source and versions; unavailable files retain their recorded dependency spec. */
-function SourceSection({ pkg, t, sourceUrl }: {
+function SourceSection({ pkg, t, sourceUrl, showBuiltIn = false }: {
   readonly pkg: Pick<PackageView, 'source' | 'installed' | 'availability' | 'optional' | 'version' | 'installTarget'>
   readonly t: Translate
   readonly sourceUrl?: string
+  readonly showBuiltIn?: boolean
 }): ReactNode {
-  if (pkg.source === undefined && !pkg.installed && pkg.availability === 'installation' && !pkg.optional) return null
+  if (pkg.source === undefined && !pkg.installed && pkg.availability === 'installation' && !pkg.optional && !showBuiltIn) return null
   return (
     <section className={css.detailSection} data-plugin-source>
       <h4 className={css.sectionTitle}>{t('sourceTitle')}</h4>
@@ -613,7 +628,7 @@ function PackageCard({ pkg, t, resolveText, busy, highlighted, newer, onOpen, on
         title={title}
         t={t}
         onOpen={onOpen}
-        icon={<PackageArtwork key={pkg.meta?.icon} src={pkg.meta?.icon} />}
+        icon={bundleArtwork(pkg)}
         tags={(
           <>
             {beta ? <Tag className={css.statusTag} tone="info">{t('statusBeta')}</Tag> : null}
@@ -709,8 +724,8 @@ function ItemDetail({ item, t, onBack, renderSlot, form }: {
 }
 
 /** Render a host-managed item using the same chrome and sections as a registry bundle. */
-function ManagedItemDetail({ title, detail, t, resolveText, onBack }: {
-  readonly title: string
+function ManagedItemDetail({ item, detail, t, resolveText, onBack }: {
+  readonly item: OfficialItem
   readonly detail: ManagedItemDetailPresentation
   readonly t: Translate
   readonly resolveText: ResolveText
@@ -730,11 +745,11 @@ function ManagedItemDetail({ title, detail, t, resolveText, onBack }: {
   return (
     <div className={css.detail} data-plugin-detail={detail.name} role="region" aria-label={detail.regionLabel}>
       <DetailTop crumbLabel={t('backToList')} crumbText={t('crumbRoot')} onBack={onBack}
-        icon={<PackageArtwork src={undefined} />}
+        icon={itemArtwork(item.id)}
         actions={<div className={css.detailActions}>{detail.headerActions}</div>} />
       <div className={css.detailMain}>
         <div className={css.titleRow}>
-          <h3 className={css.detailTitle}>{title}</h3>
+          <h3 className={css.detailTitle}>{item.label}</h3>
           {detail.version === undefined ? null : <Tag className={css.versionTag} tone="neutral">{t('versionTag', { version: detail.version })}</Tag>}
           {detail.updateAvailable ? <Tag className={css.statusTag} tone="info">{t('statusUpdateAvailable')}</Tag> : null}
         </div>
@@ -859,7 +874,7 @@ function PackageDetail({
         crumbLabel={inMore ? t('backToPackage', { name: t('moreTitle') }) : t('backToList')}
         crumbText={t(inMore ? 'moreTitle' : 'crumbRoot')}
         onBack={onBack}
-        icon={<PackageArtwork key={pkg.meta?.icon} src={pkg.meta?.icon} />}
+        icon={bundleArtwork(pkg)}
         actions={(
           <div className={css.detailActions}>
             {renderSlot('plugins.detail.actions', { subject })}
@@ -875,7 +890,7 @@ function PackageDetail({
                 {t('versionsUpdateLabel', { version: newer })}
               </Button>
             )}
-            {pkg.installed || pkg.removable
+            {(pkg.installed || pkg.removable) && !isBuiltInRouteMind(pkg)
               ? (
                 <Button
                   variant="outline"
@@ -935,7 +950,7 @@ function PackageDetail({
         <VersionSection
           pkg={pkg} check={versions} t={t} busy={busy} onEnsure={onEnsureVersions} onCheck={onCheckVersions} onUpdate={onUpdateVersion}
         />
-        <SourceSection pkg={pkg} t={t} />
+        <SourceSection pkg={pkg} t={t} showBuiltIn={isBuiltInRouteMind(pkg)} />
         {renderSlot('plugins.detail.section', { subject })}
       </div>
     </div>
@@ -1678,8 +1693,9 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
   const listed = state.packages.filter(pkg => !HIDDEN_BUNDLES.has(pkg.name)
     && (desktop || !DESKTOP_ONLY_BUNDLES.has(pkg.name))
     && (pkg.listedByDefault !== false || pkg.enabled || pkg.installed || rowsRunning(pkg))
-    && (pkg.installed || pkg.official || pkg.error !== undefined))
-  const mine = listed.filter(pkg => !pkg.official)
+    && (pkg.installed || pkg.official || pkg.error !== undefined || isBuiltInRouteMind(pkg)))
+  const builtIn = listed.filter(isBuiltInRouteMind)
+  const mine = listed.filter(pkg => !pkg.official && !isBuiltInRouteMind(pkg))
   const official = listed.filter(pkg => pkg.official)
   // Both lists read one order over the eligible bundles: the main list holds the always-held ones plus the held-back
   // ones the profile enabled, and the More list holds the eligible ones, so enabling a bundle from the More list pins it
@@ -1754,9 +1770,12 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
       onSetEnabled={(enabled) => { setBundleEnabled(pkg.name, enabled) }}
     />
   )
-  const basicCards = ledger.items.map(item => (
-    <ItemCard key={`item:${item.id}`} item={item} t={t} renderSlot={renderSlot} onOpen={() => { setView({ kind: 'item', id: item.id }) }} />
-  ))
+  const basicCards = [
+    ...ledger.items.map(item => (
+      <ItemCard key={`item:${item.id}`} item={item} t={t} renderSlot={renderSlot} onOpen={() => { setView({ kind: 'item', id: item.id }) }} />
+    )),
+    ...builtIn.map(packageCard),
+  ]
   const renderGroup = (id: 'basic' | 'extensions' | 'bundles', heading: string, cards: readonly ReactNode[]): ReactNode => {
     const offersMore = id === 'extensions' && more.length > 0
     if (cards.length === 0 && !offersMore) return null
@@ -1950,7 +1969,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
         {onInstalled && loaded && openItem !== undefined
           ? ledger.managedDetails?.has(openItem.id) === true
             ? renderSlot('plugins.item.detail', {
-              renderDetail: detail => <ManagedItemDetail title={openItem.label} detail={detail} t={t} resolveText={resolveText}
+              renderDetail: detail => <ManagedItemDetail item={openItem} detail={detail} t={t} resolveText={resolveText}
                 onBack={() => { setView({ kind: 'list' }) }} />,
             }, { entryKey: openItem.id })
             : <ItemDetail form={formFor(openItem.id)} item={openItem} t={t} renderSlot={renderSlot} onBack={() => { setView({ kind: 'list' }) }} />
@@ -2024,7 +2043,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
         : (
           <ConfirmDialog
             name={packageText(
-              state.packages.find(pkg => pkg.name === state.confirm?.packageName) ?? { name: state.confirm.packageName },
+              state.packages.find(pkg => pkg.name === state.confirm?.packageName) ?? { name: state.confirm.packageName, availability: 'missing' },
               resolveText,
             ).title}
             t={t}

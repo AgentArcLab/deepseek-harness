@@ -132,6 +132,11 @@ export function shortName(name: string): string {
   return unscoped.replace(/^dsh-(?:host-|client-)?/, '')
 }
 
+/** RouteMind joins the built-in group only when the desktop runtime carries it. */
+export function isBuiltInRouteMind(pkg: Pick<PackageView, 'name' | 'availability'>): boolean {
+  return pkg.name === 'routemind-studio' && pkg.availability === 'installation'
+}
+
 /**
  * Resolve installed package metadata without changing its technical identity.
  * @param pkg - package identity and local metadata.
@@ -139,8 +144,16 @@ export function shortName(name: string): string {
  * @returns localized copy with a technical-name fallback and the independent beta status.
  */
 export function packageText(
-  pkg: Pick<PackageView, 'name' | 'meta'>, resolveText: PluginManagerFace['resolveText'],
+  pkg: Pick<PackageView, 'name' | 'meta' | 'availability'>, resolveText: PluginManagerFace['resolveText'],
 ): { title: string; description: string | undefined; beta: boolean } {
+  if (isBuiltInRouteMind(pkg)) return {
+    title: resolveText({ zh: 'RouteMind 智能路由', en: 'RouteMind' }),
+    description: resolveText({
+      zh: '通过 RouteMind 网关自动选择模型，在对话选模菜单中查看模型评分和价格。',
+      en: 'Route requests through the RouteMind gateway and see model scores and prices in the conversation model picker.',
+    }),
+    beta: false,
+  }
   return {
     title: pkg.meta?.title === undefined ? pkg.name : resolveText(pkg.meta.title),
     description: pkg.meta?.description === undefined ? undefined : resolveText(pkg.meta.description) || undefined,

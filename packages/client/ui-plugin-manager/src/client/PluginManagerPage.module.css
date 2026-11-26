@@ -480,6 +480,24 @@
   padding: 0 var(--card-head-inset) var(--card-head-inset) calc(var(--card-head-inset) + var(--card-icon-size) + var(--card-head-gap));
 }
 
+.studioArtwork {
+  display: grid;
+  place-items: center;
+  inline-size: 28px;
+  block-size: 28px;
+  border-radius: 8px;
+  color: white;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 18%);
+}
+
+.starHarnessArtwork {
+  background: linear-gradient(145deg, #9258dc, #5834ad);
+}
+
+.routeMindArtwork {
+  background: linear-gradient(145deg, #159286, #08685d);
+}
+
 .packageImage {
   object-fit: contain;
 }

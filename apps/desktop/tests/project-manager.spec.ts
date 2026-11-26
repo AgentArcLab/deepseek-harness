@@ -203,6 +203,40 @@ describe('desktop external plugin profile', () => {
     expect(readProfileManifest('dsh', manager.paths.profile).dsh?.profile?.bundles).not.toContain('@kingsoftcloud/agentkit-studio')
   })
 
+  it.each(['fresh', 'existing-studio', 'market-enabled', 'market-disabled'])('ships RouteMind disabled unless previously selected for %s profiles', async (kind) => {
+    const { manager } = setup()
+    const routeMind = 'routemind-studio'
+    const manifestPath = join(manager.paths.profile, 'package.json')
+    const releaseManifest = join(manager.runtime.dsh, 'package.json')
+    if (kind !== 'fresh') {
+      await manager.applyRelease()
+      if (kind.startsWith('market-')) {
+        const manifest = readProfileManifest('dsh', manager.paths.profile)
+        manifest.dependencies = { ...manifest.dependencies, [routeMind]: '0.1.2' }
+        if (kind === 'market-enabled') manifest.dsh?.profile?.bundles?.push(routeMind)
+        writeFileSync(manifestPath, JSON.stringify(manifest))
+      }
+    }
+    writeFileSync(releaseManifest, JSON.stringify({
+      dependencies: { [routeMind]: '0.1.2' },
+      dsh: { profile: { bundles: ['@kingsoftcloud/agentkit-studio'] } },
+    }))
+    await manager.applyRelease()
+    const read = () => readProfileManifest('dsh', manager.paths.profile)
+    const manifest = read()
+    expect(manifest.dsh?.profile?.bundles?.includes(routeMind)).toBe(kind === 'market-enabled')
+    expect(manifest.dependencies?.[routeMind]).toBe(kind.startsWith('market-') ? '0.1.2' : undefined)
+    const next = manifest.dsh!.profile!
+    next.bundles = [...new Set([...(next.bundles ?? []), routeMind])]
+    writeFileSync(manifestPath, JSON.stringify(manifest))
+    await manager.applyRelease()
+    expect(read().dsh?.profile?.bundles).toContain(routeMind)
+    next.bundles = next.bundles.filter(name => name !== routeMind)
+    writeFileSync(manifestPath, JSON.stringify(manifest))
+    await manager.applyRelease()
+    expect(read().dsh?.profile?.bundles).not.toContain(routeMind)
+  })
+
   it('rejects malformed product activation history without changing the profile', async () => {
     const { manager } = setup()
     await manager.applyRelease()
