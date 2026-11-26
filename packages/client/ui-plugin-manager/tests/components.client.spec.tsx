@@ -23,7 +23,7 @@ import type { PluginTab } from '../src/client/tab-ledger.ts'
 import type { ConfigLedger } from '../src/client/config-ledger.ts'
 import { rowKey, type InstallState, type PackageRow, type PackageView, type PluginManagerState, type UpdateState, type VersionCheck } from '../src/client/manager-store.ts'
 import { INSTALL_GIT_EXAMPLE, INSTALL_PATH_EXAMPLE, en, zh, type PluginManagerLocaleKey } from '../src/client/locales.ts'
-import type { PluginActivationOwnerProps, PluginAddActionsProps, PluginDetailProps, PluginTabProps, PluginsSubject, ManagedItemDetailProps } from '../src/client/slot-contract.ts'
+import type { PluginActivationOwnerProps, PluginAddActionsProps, ManagedItemDetailProps, PluginDetailProps, PluginTabProps, PluginsSubject } from '../src/client/slot-contract.ts'
 
 /** The renderer's portal into this test document, as a mounted Slot receives it. */
 const Portal = createDocumentPortal(document)
@@ -208,8 +208,7 @@ function renderTab(
       if (name === 'plugins.bundle.activation') return body('activation', owner)
       if (name === 'plugins.add.actions') return body('add', owner)
       if (name === 'plugins.tab') return body('tab', owner)
-      if (name.startsWith('plugins.detail.')) return body('detail', owner)
-      if (name === 'plugins.item.detail') return body('detail', owner)
+      if (name === 'plugins.item.detail' || name.startsWith('plugins.detail.')) return body('detail', owner)
       if (!('view' in owner) || (owner.view !== 'summary' && owner.view !== 'page')) {
         throw new Error('Plugin configuration fixture requires a summary or page view')
       }
@@ -263,6 +262,50 @@ describe('PluginManagerPage', () => {
     fireEvent.click(retry)
     expect(retryClient).toHaveBeenCalledOnce()
     expect(screen.queryByText(en.clientSyncing)).toBeNull()
+  })
+
+  it.each([[false, false], [true, true], [true, false]])('renders bundled RouteMind once in built-ins (market install: %s, enabled: %s)', (installed, enabled) => {
+    const name = 'routemind-studio'
+    const { actions } = renderTab({ packages: [pkg({ name, availability: 'installation', version: '0.1.2', installed, enabled, removable: false })] })
+    const selector = '[data-plugin-package="routemind-studio"]'
+    expect(document.querySelectorAll(selector)).toHaveLength(1)
+    const basic = document.querySelector('[data-plugin-group="basic"]') as HTMLElement
+    expect(basic.querySelector(selector)).toBeTruthy()
+    expect(basic.querySelector('[data-studio-plugin-artwork="routemind"]')).toBeTruthy()
+    const toggle = within(basic).getByRole('switch', { name: 'Enable RouteMind' })
+    expect(toggle.getAttribute('aria-checked')).toBe(String(enabled))
+    fireEvent.click(toggle)
+    expect(actions.setEnabled).toHaveBeenCalledExactlyOnceWith(name, !enabled)
+    fireEvent.click(within(basic).getByRole('button', { name: 'View RouteMind' }))
+    expect(screen.getByRole('heading', { name: 'RouteMind' })).toBeTruthy()
+    expect(document.querySelector('[data-plugin-detail="routemind-studio"] [data-studio-plugin-artwork="routemind"]')).toBeTruthy()
+    expect(within(document.querySelector('[data-plugin-source]') as HTMLElement).getByText(en.sourceBuiltIn)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Uninstall RouteMind' })).toBeNull()
+  })
+
+  it('renders the native document, components and actions for a host-managed Star Harness item', () => {
+    const id = 'agentkit-star-harness'
+    const codex = { id: 'agentkit-codex-plugin-market', label: 'Codex' }
+    const { navigation } = renderTab({}, { items: [codex, { id, label: 'Star Harness' }], managedDetails: new Set([id]) }, {
+      [`plugins.item.detail:${id}`]: (_view, owner) => (owner as ManagedItemDetailProps).renderDetail({
+        name: id, regionLabel: 'Star Harness details', version: '0.0.32', description: 'Studio native tasks.',
+        headerActions: <button type="button">Roll back</button>,
+        document: { markdown: '## Resume a task', images: {} },
+        components: [{ id: 'engine', moduleName: '@kingsoftcloud/agentkit-harness-node', title: 'Harness engine',
+          description: 'Executes tasks', state: 'active', stateLabel: 'Running' }],
+        source: { label: 'Signed releases', url: 'https://releases.example.org/harness' },
+      }),
+    })
+    expect(document.querySelector('[data-plugin-item="agentkit-codex-plugin-market"] svg')).toBeTruthy()
+    expect(document.querySelector('[data-plugin-item="agentkit-codex-plugin-market"] [data-studio-plugin-artwork]')).toBeNull()
+    expect(document.querySelector('[data-plugin-item="agentkit-star-harness"] [data-studio-plugin-artwork="star-harness"]')).toBeTruthy()
+    act(() => { navigation.actions.setView({ kind: 'item', id }) })
+    const detail = screen.getByRole('region', { name: 'Star Harness details' })
+    expect(detail.querySelector('[data-studio-plugin-artwork="star-harness"]')).toBeTruthy()
+    const panel = within(detail)
+    expect(panel.getByRole('heading', { name: 'Resume a task' })).toBeTruthy()
+    expect(panel.getByText('Harness engine')).toBeTruthy()
+    expect(panel.getByRole('button', { name: 'Roll back' })).toBeTruthy()
   })
 
   it('shows no tabs without contributions, and switches between Installed and a contributed tab', () => {

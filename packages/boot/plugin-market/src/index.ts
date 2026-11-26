@@ -534,8 +534,8 @@ function listingOf(
 
 function installationOf(bundle: BundleInfo | undefined, version: string): MarketInstallation {
   // An on-demand catalog entry is listed before the profile installs it.
-  if (bundle === undefined || (!bundle.installed && bundle.availability !== 'installation')) return { status: 'not-installed' }
-  if (!bundle.installed) return { status: 'provided', ...bundle.version === undefined ? {} : { installedVersion: bundle.version } }
+  if (bundle?.availability === 'installation') return { status: 'provided', ...bundle.version === undefined ? {} : { installedVersion: bundle.version } }
+  if (bundle === undefined || !bundle.installed) return { status: 'not-installed' }
   if (bundle.version === undefined) return { status: 'different-version' }
   const installedVersion = bundle.version
   if (installedVersion === version) return { status: 'installed', installedVersion }
