@@ -23,7 +23,7 @@ import type { PluginTab } from '../src/client/tab-ledger.ts'
 import type { ConfigLedger } from '../src/client/config-ledger.ts'
 import { rowKey, type InstallState, type PackageRow, type PackageView, type PluginManagerState, type UpdateState, type VersionCheck } from '../src/client/manager-store.ts'
 import { INSTALL_GIT_EXAMPLE, INSTALL_PATH_EXAMPLE, en, zh, type PluginManagerLocaleKey } from '../src/client/locales.ts'
-import type { PluginActivationOwnerProps, PluginAddActionsProps, PluginDetailProps, PluginTabProps, PluginsSubject } from '../src/client/slot-contract.ts'
+import type { PluginActivationOwnerProps, PluginAddActionsProps, PluginDetailProps, PluginTabProps, PluginsSubject, ManagedItemDetailProps } from '../src/client/slot-contract.ts'
 
 /** The renderer's portal into this test document, as a mounted Slot receives it. */
 const Portal = createDocumentPortal(document)
@@ -209,6 +209,7 @@ function renderTab(
       if (name === 'plugins.add.actions') return body('add', owner)
       if (name === 'plugins.tab') return body('tab', owner)
       if (name.startsWith('plugins.detail.')) return body('detail', owner)
+      if (name === 'plugins.item.detail') return body('detail', owner)
       if (!('view' in owner) || (owner.view !== 'summary' && owner.view !== 'page')) {
         throw new Error('Plugin configuration fixture requires a summary or page view')
       }
@@ -1516,6 +1517,37 @@ describe('PluginManagerPage', () => {
       fireEvent.click(within(detail).getByRole('button', { name: en.backToList }))
       expect(document.querySelector('[data-plugin-item-detail]')).toBeNull()
       expect(screen.getByRole('heading', { name: en.basicTitle })).toBeTruthy()
+    })
+
+    it('renders a host-managed detail with localized component state and versions', () => {
+      const managedBodies: SlotBodies = {
+        ...bodies,
+        'plugins.item.detail:star-harness': (_view, owner) => {
+          const { renderDetail } = owner as ManagedItemDetailProps
+          return renderDetail({
+            name: 'star-harness', version: '1.2.3', description: 'Signed by the owning Host',
+            source: { label: 'signed:star-harness', url: 'https://market.example.org/star-harness' },
+            document: { markdown: '# Host-owned release', images: {} },
+            components: [{ id: 'engine', moduleName: 'engine', title: 'Engine', description: 'Host runtime',
+              state: 'active', stateLabel: 'Host active' }],
+            updateAvailable: true,
+            versions: { title: 'Verified release', checking: false, tone: 'success', onCheck: () => {},
+              rows: [{ version: '1.2.4', url: 'https://market.example.org/star-harness/1.2.4.tgz', current: false }] },
+          })
+        },
+      }
+      const { setLanguage } = renderTab({ packages: [] }, {
+        items: [{ id: 'star-harness', label: 'Star Harness' }], managedDetails: new Set(['star-harness']),
+      }, managedBodies)
+      setLanguage(zh)
+      fireEvent.click(screen.getByRole('button', { name: zh.openDetail.replace('{name}', 'Star Harness') }))
+      const detail = document.querySelector('[data-plugin-detail="star-harness"]') as HTMLElement
+      expect(within(detail).getByRole('heading', { level: 3 }).textContent).toBe('Star Harness')
+      expect(within(detail).getByRole('heading', { name: 'Host-owned release' })).toBeTruthy()
+      expect(within(detail).getByText('Host active')).toBeTruthy()
+      expect(within(detail).getByRole('link', { name: 'signed:star-harness' }).getAttribute('href')).toBe('https://market.example.org/star-harness')
+      fireEvent.click(within(detail).getByRole('button', { name: new RegExp(zh.versionsDetails) }))
+      expect(within(detail).getByRole('link', { name: 'v1.2.4' }).getAttribute('href')).toBe('https://market.example.org/star-harness/1.2.4.tgz')
     })
 
     it.each([false, true])('shows one forge card and hides the standalone worktree card when enabled is %s', (enabled) => {

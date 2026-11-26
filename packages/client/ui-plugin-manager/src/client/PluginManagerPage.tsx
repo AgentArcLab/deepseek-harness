@@ -11,7 +11,7 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { PluginInstallFailureKind, Registry } from '@deepseek-ai/dsh-api-remotes/client'
 import {
-  Button, IconCheckCircleFillRegular, IconChevronDownOutlineRegular, IconChevronLeftOutlineMedium,
+  Button, DetailDocument, useDetailDocumentLabels, IconCheckCircleFillRegular, IconChevronDownOutlineRegular, IconChevronLeftOutlineMedium,
   IconChevronRightOutlineRegular, IconCloseOutlineMedium,
   IconDownloadOutlineRegular, IconInfoOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, IconTrashOutlineRegular,
   IconWarningOutlineRegular, Input, Menu, MenuItemButton, Modal, pointerModality,
@@ -37,8 +37,8 @@ import {
 } from './manager-store.ts'
 import { managementText, noticeText, packageText, registryText, restartText, rowText, type Translate } from './presentation.ts'
 import type { PluginPackageRef, PluginRowRef, PluginsSubject } from './slot-contract.ts'
-import type { ConfigPageForm } from './slot-contract.ts'
-import { UpdateDialog, VersionSection } from './versions.tsx'
+import type { ConfigPageForm, ManagedItemDetailPresentation } from './slot-contract.ts'
+import { ManagedVersionSection, UpdateDialog, VersionSection } from './versions.tsx'
 import { BuildApproval } from './BuildApproval.tsx'
 import { BundleDetailSection } from './BundleDetailSection.tsx'
 import { ClientSyncNotice } from './ClientSyncNotice.tsx'
@@ -50,7 +50,7 @@ export type PluginManagerPageProps =
   PropsRuntime<'main'>
   & PropsLocale<'pluginManager'>
   & PropsRenderSlots<
-    | 'plugins.item' | 'plugins.bundle.config' | 'plugins.row.config' | 'plugins.bundle.activation'
+    | 'plugins.item' | 'plugins.item.detail' | 'plugins.bundle.config' | 'plugins.row.config' | 'plugins.bundle.activation'
     | 'plugins.add.actions' | 'plugins.tab'
     | 'plugins.detail.actions' | 'plugins.detail.badge' | 'plugins.detail.section'
   >
@@ -291,12 +291,13 @@ function RuntimeError({ error, t }: { readonly error: string | undefined; readon
  * registered a page, and, when the pack is on, a switch. A pack like base
  * carries close to a hundred rows, so a long list gets a filter.
  */
-function RowsSection({ rows, t, resolveText, toggle, configure }: {
+function RowsSection({ rows, t, resolveText, toggle, configure, stateLabel }: {
   readonly rows: readonly PackageRow[]
   readonly t: Translate
   readonly resolveText: ResolveText
   readonly toggle?: RowToggles | undefined
   readonly configure?: RowConfigure | undefined
+  readonly stateLabel?: (row: PackageRow) => string
 }): ReactNode {
   const [filter, setFilter] = useState('')
   // Rows display one language; matching covers every language a value carries.
@@ -353,7 +354,7 @@ function RowsSection({ rows, t, resolveText, toggle, configure }: {
                   </div>
                   <span className={css.rowState}>
                     <StateDot state={rowDotState(row)} />
-                    {rowStateText(row, t)}
+                    {stateLabel?.(row) ?? rowStateText(row, t)}
                   </span>
                   {toggle === undefined
                     ? null
@@ -373,7 +374,11 @@ function RowsSection({ rows, t, resolveText, toggle, configure }: {
 }
 
 /** Declared install source and versions; unavailable files retain their recorded dependency spec. */
-function SourceSection({ pkg, t }: { readonly pkg: PackageView; readonly t: Translate }): ReactNode {
+function SourceSection({ pkg, t, sourceUrl }: {
+  readonly pkg: Pick<PackageView, 'source' | 'installed' | 'availability' | 'optional' | 'version' | 'installTarget'>
+  readonly t: Translate
+  readonly sourceUrl?: string
+}): ReactNode {
   if (pkg.source === undefined && !pkg.installed && pkg.availability === 'installation' && !pkg.optional) return null
   return (
     <section className={css.detailSection} data-plugin-source>
@@ -381,7 +386,8 @@ function SourceSection({ pkg, t }: { readonly pkg: PackageView; readonly t: Tran
       <dl className={css.facts}>
         <div>
           <dt>{t('sourceSpec')}</dt>
-          <dd>{pkg.source !== undefined ? <code>{pkg.source}</code> : pkg.availability === 'missing'
+          <dd>{pkg.source !== undefined ? sourceUrl === undefined ? <code>{pkg.source}</code>
+            : <a href={sourceUrl} target="_blank" rel="noopener noreferrer"><code>{pkg.source}</code></a> : pkg.availability === 'missing'
             ? t(pkg.installed ? 'statusMissingFiles' : 'sourceNotInstalled') : t('sourceBuiltIn')}</dd>
         </div>
         {pkg.version === undefined
@@ -697,6 +703,54 @@ function ItemDetail({ item, t, onBack, renderSlot, form }: {
           {renderSlot('plugins.item', { view: 'page', form }, { only: item.id })}
         </section>
         {renderSlot('plugins.detail.section', { subject })}
+      </div>
+    </div>
+  )
+}
+
+/** Render a host-managed item using the same chrome and sections as a registry bundle. */
+function ManagedItemDetail({ title, detail, t, resolveText, onBack }: {
+  readonly title: string
+  readonly detail: ManagedItemDetailPresentation
+  readonly t: Translate
+  readonly resolveText: ResolveText
+  readonly onBack: () => void
+}): ReactNode {
+  const labels = useDetailDocumentLabels({
+    title: t('detailTitle'), loading: t('detailLoading'), retry: t('retry'), copy: t('copy'), copied: t('copied'),
+    codeBlock: t('codeBlock.title'), wrap: t('codeBlock.wrap'), unwrap: t('codeBlock.unwrap'), footnotes: t('detailFootnotes'),
+  })
+  const rows: PackageRow[] = detail.components.map(component => ({
+    rowId: component.id, moduleName: component.moduleName,
+    meta: { title: component.title, description: component.description },
+    enabled: component.state !== 'off',
+    phase: component.state === 'active' || component.state === 'failed' ? component.state : null,
+  }))
+  const states = new Map(detail.components.map(component => [component.id, component.stateLabel]))
+  return (
+    <div className={css.detail} data-plugin-detail={detail.name} role="region" aria-label={detail.regionLabel}>
+      <DetailTop crumbLabel={t('backToList')} crumbText={t('crumbRoot')} onBack={onBack}
+        icon={<PackageArtwork src={undefined} />}
+        actions={<div className={css.detailActions}>{detail.headerActions}</div>} />
+      <div className={css.detailMain}>
+        <div className={css.titleRow}>
+          <h3 className={css.detailTitle}>{title}</h3>
+          {detail.version === undefined ? null : <Tag className={css.versionTag} tone="neutral">{t('versionTag', { version: detail.version })}</Tag>}
+          {detail.updateAvailable ? <Tag className={css.statusTag} tone="info">{t('statusUpdateAvailable')}</Tag> : null}
+        </div>
+        <p className={css.detailName}><code data-plugin-name>{detail.name}</code></p>
+        <p className={css.detailDesc}>{detail.description}</p>
+      </div>
+      <div className={css.detailSections}>
+        {detail.notice}
+        <DetailDocument state={{ status: 'found', markdown: detail.document.markdown }} labels={labels}
+          images={{ resolve: value => Object.hasOwn(detail.document.images, value) ? detail.document.images[value] : undefined }}
+          onRetry={() => {}} />
+        {rows.length === 0 ? null : <RowsSection rows={rows} t={t} resolveText={resolveText}
+          stateLabel={row => states.get(row.rowId) ?? rowStateText(row, t)} />}
+        {detail.versions === undefined ? null : <ManagedVersionSection versions={detail.versions} t={t} />}
+        <SourceSection pkg={{ source: detail.source.label, installed: detail.version !== undefined, availability: 'installation',
+          optional: false, ...detail.version === undefined ? {} : { version: detail.version } }} sourceUrl={detail.source.url} t={t} />
       </div>
     </div>
   )
@@ -1894,7 +1948,12 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
           )
           : null}
         {onInstalled && loaded && openItem !== undefined
-          ? <ItemDetail form={formFor(openItem.id)} item={openItem} t={t} renderSlot={renderSlot} onBack={() => { setView({ kind: 'list' }) }} />
+          ? ledger.managedDetails?.has(openItem.id) === true
+            ? renderSlot('plugins.item.detail', {
+              renderDetail: detail => <ManagedItemDetail title={openItem.label} detail={detail} t={t} resolveText={resolveText}
+                onBack={() => { setView({ kind: 'list' }) }} />,
+            }, { entryKey: openItem.id })
+            : <ItemDetail form={formFor(openItem.id)} item={openItem} t={t} renderSlot={renderSlot} onBack={() => { setView({ kind: 'list' }) }} />
           : null}
         {loaded && installedCards
           ? basicCards.length === 0 && official.length === 0 && mine.length === 0 && state.status !== 'error'

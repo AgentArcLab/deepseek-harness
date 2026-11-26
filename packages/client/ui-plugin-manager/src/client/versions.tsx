@@ -16,6 +16,7 @@ import {
 import { failedChange, installable, pendingUpdateBuilds, updateCandidate, type PackageView, type UpdateSource, type UpdateState, type VersionCheck } from './manager-store.ts'
 import { managementText, registryText, restartText, type Translate } from './presentation.ts'
 import { BuildApproval } from './BuildApproval.tsx'
+import type { ManagedItemVersions } from './slot-contract.ts'
 import css from './PluginManagerPage.module.css'
 
 /** The tone of a summary or outcome glyph. */
@@ -303,6 +304,59 @@ export function VersionSection({ pkg, check, t, busy, onEnsure, onCheck, onUpdat
         {expanded && refused !== undefined
           ? <div className={css.versionBody}><AttemptRows attempts={refused.attempts} t={t} /></div>
           : null}
+      </div>
+    </section>
+  )
+}
+
+/** The same version card for a host-managed, separately verified release catalog. */
+export function ManagedVersionSection({ versions, t }: { readonly versions: ManagedItemVersions; readonly t: Translate }): ReactNode {
+  const [open, setOpen] = useState(false)
+  const glyph = versions.checking ? <StateDot state="ongoing" size={14} />
+    : versions.tone === 'info' ? <IconDownloadOutlineRegular size={14} />
+      : versions.tone === 'success' ? <IconCheckOutlineRegular size={14} />
+        : <IconWarningOutlineRegular size={14} />
+  const summary = <>
+    <Glyph tone={versions.tone}>{glyph}</Glyph>
+    <span className={css.versionSummaryText}>
+      <span className={css.versionSummaryTitle}>{versions.title}</span>
+      {versions.subtitle === undefined ? null : <span className={css.versionSummarySub}>{versions.subtitle}</span>}
+    </span>
+  </>
+  return (
+    <section className={css.detailSection} data-plugin-versions>
+      <div className={css.sectionHead}>
+        <h4 className={css.sectionTitle}>{t('versionsTitle')}</h4>
+        <span className={css.versionSpacer} />
+        <Button variant="ghost" size="sm" icon={<IconRefreshOutlineRegular size={13} />} disabled={versions.checking} onClick={versions.onCheck}>
+          {t('versionsRecheck')}
+        </Button>
+      </div>
+      <div className={css.versionPanel}>
+        {versions.rows.length > 0
+          ? <button type="button" className={css.versionSummary} aria-expanded={open} onClick={() => { setOpen(!open) }}>
+            {summary}
+            <span className={css.versionSummaryEnd}>
+              {open ? t('versionsCollapse') : (versions.expandLabel ?? t('versionsDetails'))}
+              <IconChevronDownOutlineRegular className={css.detailsChevron} aria-hidden="true" />
+            </span>
+          </button>
+          : <div className={css.versionSummary} role="status">{summary}</div>}
+        {open && versions.rows.length > 0 ? <div className={css.versionBody}>
+          <ul className={css.versionRows}>
+            {versions.rows.map(row => <li key={row.version} className={css.versionRow} data-plugin-version={row.version}>
+              <div className={css.versionMain}>
+                <div className={css.versionTitle}>
+                  <a className={css.versionNumber} href={row.url} target="_blank" rel="noopener noreferrer"
+                    aria-current={row.current || undefined}>v{row.version}</a>
+                  {row.tag === undefined ? null : <Tag className={css.statusTag} tone="neutral">{row.tag}</Tag>}
+                </div>
+              </div>
+              {row.date === undefined ? null : <time className={css.versionDate}>{row.date}</time>}
+              {row.action === undefined ? null : <span className={css.versionAction}>{row.action}</span>}
+            </li>)}
+          </ul>
+        </div> : null}
       </div>
     </section>
   )
