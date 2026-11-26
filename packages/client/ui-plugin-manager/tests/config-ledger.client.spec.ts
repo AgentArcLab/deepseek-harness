@@ -54,7 +54,7 @@ describe('configLedgerSource', () => {
   it('projects the official items in ledger order with locale-following labels, and the bundle and row keys', () => {
     const b = bench()
     const source = configLedgerSource(b.ctx)
-    expect(source.getSnapshot()).toEqual({ items: [], bundles: new Set(), rows: new Set(), sections: [] })
+    expect(source.getSnapshot()).toEqual({ items: [], bundles: new Set(), rows: new Set(), sections: [], managedDetails: new Set() })
 
     let title = 'Shell'
     b.register('plugins.item', { id: 'bash', label: () => title })
@@ -66,6 +66,7 @@ describe('configLedgerSource', () => {
 
     expect(source.getSnapshot()).toEqual({
       items: [{ id: 'bash', label: 'Shell' }, { id: 'loop', label: 'Agent loop' }],
+      managedDetails: new Set(),
       bundles: new Set(['dsh-x']),
       rows: new Set(['dsh-x#row']),
       sections: [{ id: 'timeline', label: 'Shell', module: '@scope/dsh-timeline' }, { id: 'loose', label: 'Loose' }],
@@ -85,7 +86,7 @@ describe('configLedgerSource', () => {
     b.register('settings.section', { id: 'unlabelled' })
 
     expect(source.getSnapshot()).toEqual({
-      items: [{ id: 'bare', label: '' }], bundles: new Set(), rows: new Set(), sections: [{ id: 'unlabelled', label: 'unlabelled' }],
+      items: [{ id: 'bare', label: '' }], bundles: new Set(), rows: new Set(), sections: [{ id: 'unlabelled', label: 'unlabelled' }], managedDetails: new Set(),
     })
   })
 

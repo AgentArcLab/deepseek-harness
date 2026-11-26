@@ -20,6 +20,7 @@
  */
 
 import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { ReactNode } from 'react'
 import type { BundleInfo } from '@deepseek-ai/dsh-api-remotes/client'
 import type { ConfigForm, ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
 
@@ -57,6 +58,49 @@ export interface PluginPackageRef {
   readonly enabled: boolean
   /** The rows the bundle declares. */
   readonly rows: readonly PluginRowRef[]
+}
+
+/** Presentation for a plugin whose installation and verification are owned by its host. */
+export interface ManagedItemDetailPresentation {
+  readonly regionLabel?: string | undefined
+  readonly name: string
+  readonly version?: string | undefined
+  readonly description: string
+  readonly source: { readonly label: string; readonly url: string }
+  readonly document: { readonly markdown: string; readonly images: Readonly<Record<string, string>> }
+  readonly components: readonly {
+    readonly id: string
+    readonly moduleName: string
+    readonly title: string
+    readonly description: string
+    readonly state: 'off' | 'idle' | 'active' | 'failed'
+    readonly stateLabel: string
+  }[]
+  readonly headerActions?: ReactNode
+  readonly notice?: ReactNode
+  readonly updateAvailable?: boolean | undefined
+  readonly versions?: ManagedItemVersions | undefined
+}
+
+export interface ManagedItemVersions {
+  readonly title: string
+  readonly subtitle?: string | undefined
+  readonly tone: 'info' | 'success' | 'warn' | 'error' | 'neutral'
+  readonly checking: boolean
+  readonly onCheck: () => void
+  readonly expandLabel?: string | undefined
+  readonly rows: readonly {
+    readonly version: string
+    readonly url: string
+    readonly date?: string | undefined
+    readonly tag?: string | undefined
+    readonly current: boolean
+    readonly action?: ReactNode
+  }[]
+}
+
+export interface ManagedItemDetailProps {
+  readonly renderDetail: (presentation: ManagedItemDetailPresentation) => ReactNode
 }
 
 /** What a detail page is about: a bundle, one row of a bundle, or an official plugin listed by its `plugins.item` id. */
@@ -164,6 +208,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      * `plugins.bundle.config` or `plugins.row.config` instead.
      */
     'plugins.item': { kind: 'list'; scope: 'root'; owner: PluginConfigViewProps }
+    /** Opt-in bundle presentation for an item whose lifecycle is managed by another host. */
+    'plugins.item.detail': { kind: 'keyed'; scope: 'root'; owner: ManagedItemDetailProps }
     /**
      * A bundle's own configuration, keyed by the bundle's package name and
      * rendered on the bundle's page between its description and its rows
