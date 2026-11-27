@@ -2028,7 +2028,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
               renderFactory={props.renderFactorySlot}
               renderSlot={renderSlot}
               inMore={backToMore}
-              detail={(
+              detail={isBuiltInRouteMind(openPkg) && ledger.bundles.has(openPkg.name) ? null : (
                 <BundleDetailSection name={openPkg.name} version={openPkg.version} fromNpm={openPkg.availability === 'missing'}
                   language={language} details={bundleDetails} t={t}
                   load={props.loadDetail} retry={props.retryDetail} image={props.detailImage} />

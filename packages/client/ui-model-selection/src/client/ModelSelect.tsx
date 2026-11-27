@@ -34,7 +34,7 @@ import {
 } from 'react'
 import clsx from 'clsx'
 import type { ModelSelection } from '@deepseek-ai/dsh-api-remotes/client'
-import type { ModelReasoningEffort } from '@deepseek-ai/dsh-api-settings-controller/types'
+import type { ModelProviderGroup, ModelReasoningEffort } from '@deepseek-ai/dsh-api-settings-controller/types'
 import {
   IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconCloseFillRegular,
   IconDataOutlineRegular, IconWarningOutlineRegular, Input, StateDot, Tag, Toast,
@@ -70,6 +70,32 @@ interface EffortChoice {
   key: string
   effort: string | undefined
   label: string
+}
+
+/** Keep the real provider on each row. The current alias wins its duplicate
+ * so reopening the menu preserves its selected route and capabilities. */
+export function presentationGroups(groups: readonly ModelProviderGroup[], selected: ModelSelection | null) {
+  const output = new Map<string, { provider: { id: string; name: string }
+    rows: Map<string, ModelProviderGroup['models'][number] & {
+      route: { id: string; name: string }
+    }> }>()
+  for (const group of groups) {
+    for (const model of group.models) {
+      const provider = model.presentationProvider ?? { id: group.id, name: group.name }
+      let display = output.get(provider.id)
+      if (display === undefined) {
+        display = { provider, rows: new Map() }
+        output.set(provider.id, display)
+      }
+      const previous = display.rows.get(model.id)
+      const current = selected?.provider === group.id && selected.model === model.id
+      const previousCurrent = selected?.provider === previous?.route.id && selected?.model === model.id
+      if (previous === undefined || current || !previousCurrent && previous.route.id !== provider.id && group.id === provider.id) {
+        display.rows.set(model.id, { ...model, route: { id: group.id, name: group.name } })
+      }
+    }
+  }
+  return [...output.values()].map(group => ({ id: group.provider.id, provider: group.provider, models: [...group.rows.values()] }))
 }
 
 /**
@@ -133,14 +159,17 @@ export function ModelSelect(
       } satisfies ModelSelection,
     }))), [groups])
   const showSearch = choices.length > 4
-  const groupIndexes = useMemo(() => groups.map(group => ({
+  const displayGroups = useMemo(() => presentationGroups(
+    groups.map(group => ({ ...group, name: group.provider.name })), state.current,
+  ), [groups, state.current])
+  const groupIndexes = useMemo(() => displayGroups.map(group => ({
     group, index: new TextSearchIndex(group.models, model => ({ fuzzy: [model.name, model.id], substring: [model.description] })),
-  })), [groups])
+  })), [displayGroups])
   const filteredGroups = useMemo(() => groupIndexes.map(({ group, index }) => ({
     ...group, models: index.search(showSearch ? query : ''),
   })).filter(group => group.models.length > 0), [groupIndexes, query, showSearch])
   const visibleModels = useMemo(() => filteredGroups.flatMap(group => group.models.map(model => ({
-    provider: group.id, model: model.id,
+    provider: model.route.id, model: model.id,
   }))), [filteredGroups])
   const currentVisibleIndex = visibleModels.findIndex(model =>
     model.provider === state.current?.provider && model.model === state.current.model)
@@ -640,7 +669,7 @@ export function ModelSelect(
                     <MenuGroup key={group.id} label={group.provider.name}>
                       {group.models.map((model) => {
                         const index = modelIndex++
-                        const selected = state.current?.provider === group.id && state.current.model === model.id
+                        const selected = state.current?.provider === model.route.id && state.current.model === model.id
                         return (
                           <button
                             ref={itemRef()}
@@ -661,13 +690,13 @@ export function ModelSelect(
                             key={model.id}
                             title={model.name}
                             disabled={busy}
-                            onClick={() => { choose({ provider: group.id, model: model.id }) }}
+                            onClick={() => { choose({ provider: model.route.id, model: model.id }) }}
                           >
                             <span className={css.optionCopy}>
-                              <span className={css.modelName}>{renderModelLabel(group.provider, model, 'option', selected)}</span>
+                              <span className={css.modelName}>{renderModelLabel(model.route, model, 'option', selected)}</span>
                             </span>
                             <span className={css.check}>
-                              {pending?.provider === group.id && pending.model === model.id
+                              {pending?.provider === model.route.id && pending.model === model.id
                                 ? <StateDot state="ongoing" />
                                 : selected ? <IconCheckOutlineRegular /> : null}
                             </span>

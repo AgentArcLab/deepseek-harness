@@ -375,6 +375,8 @@ export interface LlmModelInfo {
   name: string
   /** Optional user-facing distinction from otherwise similar models. */
   description?: string
+  /** Upstream grouping for hosted model aliases. This cannot change the request route. */
+  presentationProvider?: { id: string; name: string }
   /** Accepted request modalities; absent means unknown, while an explicit omission is negative capability. */
   inputModalities?: readonly ModelModality[]
   /**
