@@ -22,9 +22,12 @@ async function buildModelCatalog(ctx: Context): Promise<ModelCatalog> {
   const providers = ctx.llm.listProviders()
   const catalog = await Promise.all(providers.map(async (provider) => {
     try {
-      const models = await ctx.llm.listModels(provider.id)
+      const models = (await ctx.llm.listModels(provider.id)).filter(model =>
+        !['auto-cost', 'auto-balance', 'auto-quality'].includes(model.id)
+        || provider.id !== 'routemind-auto' && !/^RouteMind(?:\s|$)/i.test(provider.name))
       const entries = await Promise.all(models.map(async (model) => {
         const resolved = await ctx.llm.resolveModelInfo(provider.id, model.id)
+        const inputModalities = resolved.inputModalities ?? model.inputModalities
         let reasoning: ModelReasoning | undefined
         if (resolved.reasoning !== undefined) {
           reasoning = {
@@ -44,6 +47,8 @@ async function buildModelCatalog(ctx: Context): Promise<ModelCatalog> {
           ...(model.description === undefined ? {} : { description: model.description }),
           ...(reasoning === undefined ? {} : { reasoning }),
           ...(model.presentationProvider === undefined ? {} : { presentationProvider: model.presentationProvider }),
+          ...(inputModalities === undefined ? {} : { inputModalities }),
+          ...(resolved.context === undefined ? {} : { contextWindow: resolved.context.contextWindow }),
           ...(model.badge === undefined ? {} : { badge: model.badge }),
         }
       }))

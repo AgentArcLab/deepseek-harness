@@ -396,12 +396,18 @@ export class PiAiAdapter extends LlmAdapter {
         if (error instanceof LlmError && error.code === 'MISSING_CREDENTIAL') return []
         throw error
       }
-      return snapshot.models.getModels(provider).map(model => ({
-        provider,
-        id: model.id,
-        name: model.name,
-        inputModalities: [...model.input],
-      }))
+      return snapshot.models.getModels(provider).map((model) => {
+        const hostname = URL.canParse(model.baseUrl) ? new URL(model.baseUrl).hostname : ''
+        const upstream = hostname === 'kspmas.ksyun.com' ? { id: 'starflow', name: '星流' }
+          : hostname === 'api.deepseek.com' ? { id: 'deepseek-official', name: 'DeepSeek 官方' } : undefined
+        return {
+          provider,
+          id: model.id,
+          name: model.name,
+          inputModalities: [...model.input],
+          ...upstream === undefined ? {} : { presentationProvider: upstream },
+        }
+      })
     })
   }
 

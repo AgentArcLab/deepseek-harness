@@ -262,6 +262,7 @@ export function presentSearchResult(args: WebSearchArgs, result: ToolResult): We
  * @param maxResults - the deployment's source cap for the combined result.
  * @param llmProvider - provider route of the model request that called the tool, when known.
  * @param signal - cancellation signal forwarded to every search.
+ * @param model - exact active provider/model route eligible for model-backed search.
  * @returns the combined search result.
  */
 async function runSearchQueries(
@@ -270,10 +271,11 @@ async function runSearchQueries(
   maxResults: number,
   llmProvider: string | undefined,
   signal: AbortSignal,
+  model?: { provider: string; model: string },
 ): Promise<WebSearchResult> {
   const route = llmProvider === undefined ? {} : { llmProvider }
   if (queries.length === 1) {
-    return ctx.web.search({ query: queries[0] as string, maxResults, ...route }, signal)
+    return ctx.web.search({ query: queries[0] as string, maxResults, ...route }, signal, model)
   }
   const controller = new AbortController()
   const batchSignal = AbortSignal.any([signal, controller.signal])
@@ -281,7 +283,7 @@ async function runSearchQueries(
   const results: WebSearchResult[] = []
   const searches = queries.map(async (query, index) => {
     try {
-      results[index] = await ctx.web.search({ query, maxResults, ...route }, batchSignal)
+      results[index] = await ctx.web.search({ query, maxResults, ...route }, batchSignal, model)
     } catch (error) {
       if (firstFailure === undefined) firstFailure = { error }
       controller.abort(error)
@@ -400,9 +402,9 @@ export function applyWebSearchTool(
       // Availability follows the calling Agent's model route, so a call without an Agent has none.
       if (exec.agent === undefined) throw new ToolContextUnavailableError('web_search requires a calling agent')
       const queries = parseSearchArgs(args, maxQueries)
-      // The latest request context names the route that served the model request which called this tool.
-      const llmProvider = exec.agent.session.requestContext()?.provider
-      const result = await runSearchQueries(ctx, queries, maxResults, llmProvider, exec.signal)
+      // The latest request context names the exact route that served the model request which called this tool.
+      const requestContext = exec.agent.session.requestContext()
+      const result = await runSearchQueries(ctx, queries, maxResults, requestContext?.provider, exec.signal, requestContext)
       return {
         ...result.content !== undefined ? { content: result.content } : {},
         sources: result.sources.map(source => modelSource(source, summaryMaxChars)),
@@ -411,7 +413,7 @@ export function applyWebSearchTool(
     },
     presentCall: presentSearchCall,
     presentResult: (args, result) => presentSearchResult(args, result),
-  }), provider => ctx.web.searchReady(provider))
+  }), (provider, model) => ctx.web.searchReady(provider, model))
 
   ctx.systemPrompt.section({
     name: 'tool:web_search',

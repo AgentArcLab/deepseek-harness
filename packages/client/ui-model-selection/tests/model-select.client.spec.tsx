@@ -1238,3 +1238,21 @@ it('groups hosted aliases with their upstream without combining distinct provide
   expect(selected.map(group => group.models.map(row => row.route.id))).toEqual([['workspace'], ['official']])
   expect(presentationGroups(groups, null)[0]?.models[0]?.route.id).toBe('starflow')
 })
+
+
+it('keeps one choice per supplier and preserves an already-selected runtime route', () => {
+  const model = { id: 'deepseek-flash', name: 'DeepSeek Flash' }
+  const starflow = { ...model, presentationProvider: { id: 'starflow', name: '星流' } }
+  const groups = [
+    { id: 'agentkit-studio-harness-service', name: 'Harness', models: [starflow] },
+    { id: 'agentkit-studio-ksyun-key', name: '金山云模型服务', models: [starflow] },
+    { id: 'deepseek-official', name: 'DeepSeek', models: [model] },
+    { id: 'deepseek-account', name: 'DeepSeek account', models: [model] },
+  ]
+  const next = presentationGroups(groups, null)
+  expect(next.map(group => group.provider.name)).toEqual(['星流', 'DeepSeek 官方'])
+  expect(next.map(group => group.models.map(row => row.route.id)))
+    .toEqual([['agentkit-studio-ksyun-key'], ['deepseek-official']])
+  expect(presentationGroups(groups, { provider: 'agentkit-studio-harness-service', model: model.id })[0]?.models[0]?.route.id)
+    .toBe('agentkit-studio-harness-service')
+})

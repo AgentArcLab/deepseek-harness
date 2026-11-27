@@ -54,6 +54,8 @@ export interface ModelReasoning {
 
 /** One model displayed inside its provider group. */
 export interface ModelCatalogModel {
+  readonly inputModalities?: readonly string[]
+  readonly contextWindow?: number
   readonly presentationProvider?: { readonly id: string; readonly name: string }
   readonly id: string
   readonly name: string

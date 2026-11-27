@@ -18,11 +18,12 @@ import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
  * warning per provider until a check for that provider succeeds.
  * @param ctx - plugin context owning the registration and its listeners.
  * @param tool - Web tool definition.
- * @param ready - whether the provider's Web backend can authenticate for the route; `provider` is undefined when the Agent has no route.
+ * @param ready - whether the provider's Web backend can authenticate for the exact route;
+ * both values are undefined when the Agent has no route.
  * @returns the registry holding the tool; `get(tool.name, agent)` reports whether that Agent currently has it.
  */
 export function addWhenRouteReady(
-  ctx: Context, tool: ToolDefinition, ready: (provider: string | undefined) => Promise<boolean>,
+  ctx: Context, tool: ToolDefinition, ready: (provider: string | undefined, model: string | undefined) => Promise<boolean>,
 ): AgentToolRegistry {
   const registry = new AgentToolRegistry()
   ctx.effect(() => registry.register(tool), `tool-web.${tool.name}`)
@@ -30,7 +31,7 @@ export function addWhenRouteReady(
   let closed = false
   ctx.effect(() => () => { closed = true }, `tool-web.${tool.name}.checks`)
   // The latest check for each Agent, keyed by identity so a newer check supersedes it.
-  const checks = new WeakMap<Agent, { provider: string | undefined }>()
+  const checks = new WeakMap<Agent, { provider: string | undefined; model: string | undefined }>()
   // Providers whose failed check was already reported; a successful check re-arms the warning.
   const failing = new Set<string | undefined>()
   // An answer that settles after unload is dropped silently.
@@ -38,11 +39,12 @@ export function addWhenRouteReady(
     if (!closed) ctx.logger[level](`${message}: %o`, error)
   }
   const check = async (agent: Agent): Promise<void> => {
-    const latest = { provider: agent.model.current()?.provider }
+    const selection = agent.model.current()
+    const latest = { provider: selection?.provider, model: selection?.model }
     checks.set(agent, latest)
     let available = false
     try {
-      available = await ready(latest.provider)
+      available = await ready(latest.provider, latest.model)
       failing.delete(latest.provider)
     } catch (error: unknown) {
       if (!failing.has(latest.provider)) {
@@ -63,8 +65,10 @@ export function addWhenRouteReady(
     if (event.type !== 'model/selection' && event.type !== 'request/header' && event.type !== 'agent-preset/selected') return
     const agent = ctx.agents.get(session.id)
     if (agent === undefined) return
-    // A recorded selection or request changes the route only when it names another provider.
-    if (event.type !== 'agent-preset/selected' && checks.get(agent)?.provider === agent.model.current()?.provider) return
+    // A recorded selection or request changes readiness when it names another exact model route.
+    const current = agent.model.current()
+    const previous = checks.get(agent)
+    if (event.type !== 'agent-preset/selected' && previous?.provider === current?.provider && previous?.model === current?.model) return
     checkInBackground(agent)
   })
   ctx.on('credentials/reference-updated', checkAll)

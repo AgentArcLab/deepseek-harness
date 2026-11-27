@@ -142,6 +142,24 @@ describe('WebRuntime provider listing', () => {
 })
 
 describe('WebRuntime execution resolution', () => {
+  it('adopts model search for the exact model in the new session and keeps the configured provider for other models', async () => {
+    const { web } = await mountWeb()
+    web.registerSearchProvider({
+      ...makeSearchProvider('default', available, () => Promise.resolve(searchResult('default'))),
+      ready: () => Promise.resolve(false),
+    })
+    const dispose = web.registerModelSearch(async ({ provider, model }) =>
+      provider === 'starflow' && model === 'flash' ? async ({ query }) => searchResult(query) : undefined)
+    await expect(web.searchReady('starflow', 'flash')).resolves.toBe(true)
+    await expect(web.searchReady('other', 'flash')).resolves.toBe(false)
+    await expect(web.search({ query: 'route lookup' }, undefined, { provider: 'starflow', model: 'flash' }))
+      .resolves.toMatchObject({ content: 'route lookup' })
+    await expect(web.search({ query: 'other lookup' }, undefined, { provider: 'other', model: 'flash' }))
+      .resolves.toMatchObject({ content: 'default' })
+    dispose()
+    await expect(web.searchReady('starflow', 'flash')).resolves.toBe(false)
+  })
+
   it('throws WEB_PROVIDER_UNAVAILABLE when nothing is registered', async () => {
     const { web } = await mountWeb()
     await expect(web.search({ query: 'q' })).rejects.toThrow(expect.objectContaining({ code: 'WEB_PROVIDER_UNAVAILABLE' }))

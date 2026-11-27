@@ -186,6 +186,13 @@ Selection semantics (resolved at execution time, never order-dependent):
 registerSearchProvider(provider: WebSearchProvider): () => void
 
 /**
+ * Register a search resolver for requests backed by a specific model.
+ * @param resolve - return a search for an exact provider/model, or undefined to use ordinary provider selection.
+ * @returns the disposer that removes the resolver.
+ */
+registerModelSearch(resolve: ResolveModelSearch): () => void
+
+/**
  * Register a fetch provider, with the listing, disposal, and event behavior
  * of {@link WebRuntime.registerSearchProvider}. Throws {@link WebError}
  * `WEB_DUPLICATE_PROVIDER` if its id is already registered for fetch.
@@ -208,9 +215,10 @@ registerFetchProvider(provider: WebFetchProvider): () => void
  * if the provider over-returns, `sources[]` is truncated and `truncated` set.
  * @param request - the query, the optional result limit, and the route of the model request the search serves.
  * @param signal - optional cancellation signal forwarded to the provider.
+ * @param model - exact active provider/model route eligible for model-backed search.
  * @returns the provider's results, capped to `request.maxResults`.
  */
-async search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult>
+async search(request: WebSearchRequest, signal?: AbortSignal, model?: WebSearchModel): Promise<WebSearchResult>
 
 /**
  * Whether the provider `search()` would select can authenticate a search made for a
@@ -218,9 +226,10 @@ async search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearch
  * one without `ready()` counts as ready. Makes no network calls. A selection failure
  * answers true, because `search()` reports that failure as a structured `WebError`.
  * @param llmProvider - the provider route id of the model request, when known.
+ * @param model - the exact model id on that route, when known.
  * @returns false only when the selected provider reports that it cannot authenticate.
  */
-async searchReady(llmProvider?: string): Promise<boolean>
+async searchReady(llmProvider?: string, model?: string): Promise<boolean>
 
 /**
  * Retrieve one URL through the selected provider. Resolves the provider at
