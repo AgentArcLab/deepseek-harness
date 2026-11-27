@@ -8,7 +8,7 @@ import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { ComponentProps } from 'react'
 import type { OwnerOf } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ModelDirectoryState } from '../src/client/directory.ts'
-import { ModelSelect } from '../src/client/ModelSelect.tsx'
+import { ModelSelect, presentationGroups } from '../src/client/ModelSelect.tsx'
 import { en, zh } from '../src/client/locales.ts'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -1166,4 +1166,17 @@ it('dismisses contributed options with focus on the trigger before opening anoth
     expect(document.activeElement).toBe(trigger)
   })
   expect(screen.queryByRole('menu')).toBeNull()
+})
+
+it('groups hosted aliases with their upstream without combining distinct providers', () => {
+  const model = { id: 'deepseek-flash', name: 'DeepSeek Flash' }
+  const groups = [
+    { id: 'starflow', name: '星流', models: [model] },
+    { id: 'official', name: 'DeepSeek', models: [model] },
+    { id: 'workspace', name: 'Harness', models: [{ ...model, presentationProvider: { id: 'starflow', name: '星流' } }] },
+  ]
+  const selected = presentationGroups(groups, { provider: 'workspace', model: model.id })
+  expect(selected.map(group => group.provider.name)).toEqual(['星流', 'DeepSeek'])
+  expect(selected.map(group => group.models.map(row => row.route.id))).toEqual([['workspace'], ['official']])
+  expect(presentationGroups(groups, null)[0]?.models[0]?.route.id).toBe('starflow')
 })
