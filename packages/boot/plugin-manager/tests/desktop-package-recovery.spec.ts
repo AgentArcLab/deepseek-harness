@@ -1,20 +1,21 @@
 /** Exercise Desktop profile recovery and the next package mutation with real pnpm. */
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { expect, it, onTestFinished } from 'vitest'
 import { initProfile, readProfileManifest } from '@deepseek-ai/dsh-app-boot'
 import { prepareDesktopProfilePackages, runPluginCommand, type PackageOperationOptions } from '../src/operations.ts'
+import { profilePackageIssue } from '../src/profile-package-recovery.ts'
 
 const execute = promisify(execFile)
 const pnpm = fileURLToPath(new URL('../../../../apps/desktop/node_modules/pnpm/bin/pnpm.mjs', import.meta.url))
 const core = '@deepseek-ai/dsh-llm'
 
-function readModules(path: string): { packageManager: string; storeDir: string } {
-  return JSON.parse(readFileSync(path, 'utf8')) as { packageManager: string; storeDir: string }
+function readModules(path: string): { packageManager: string; storeDir: string; virtualStoreDir?: string } {
+  return JSON.parse(readFileSync(path, 'utf8')) as { packageManager: string; storeDir: string; virtualStoreDir?: string }
 }
 
 async function profile() {
@@ -170,4 +171,55 @@ it('reinstalls a missing core entry even when the pnpm major and store match', a
   expect(installed.exitCode, installed.output).toBe(0)
   expect(readFileSync(p.coreEntry, 'utf8')).toBe('module.exports = {}\n')
   expect(existsSync(shadow)).toBe(false)
+}, 20_000)
+
+it('rebuilds a managed profile with an absolute virtual store path', async () => {
+  const p = await profile()
+  p.mismatch()
+  const record = join(p.dir, 'pnpm-runs.jsonl')
+  const runner = join(p.dir, 'pnpm-recording.mjs')
+  writeFileSync(runner, `
+    import { spawnSync } from 'node:child_process'
+    import { appendFileSync } from 'node:fs'
+    const args = process.argv.slice(2)
+    appendFileSync(${JSON.stringify(record)}, JSON.stringify(args) + '\\n')
+    const result = spawnSync(process.execPath, [${JSON.stringify(pnpm)}, ...args], { stdio: 'inherit' })
+    process.exitCode = result.status ?? 1
+  `)
+
+  const installed = await p.mutate(['add', 'file:./addon', '--offline', '--ignore-scripts'], { args: [runner] })
+  expect(installed.exitCode, installed.output).toBe(0)
+  const runs = readFileSync(record, 'utf8').trim().split('\n').map(line => JSON.parse(line) as string[])
+  const repair = runs.find(args => args.includes('--frozen-lockfile'))
+  const flag = repair?.find(argument => argument.startsWith('--config.virtual-store-dir='))
+  expect(flag, JSON.stringify(runs)).toBeDefined()
+  const value = flag?.slice('--config.virtual-store-dir='.length) ?? ''
+  expect(isAbsolute(value), value).toBe(true)
+  expect(realpathSync.native(value)).toBe(realpathSync.native(join(p.modules, '.pnpm')))
+}, 20_000)
+
+it('reports a recorded virtual store path that does not resolve to node_modules/.pnpm', async () => {
+  const p = await profile()
+  const expected = { version: p.metadata.packageManager.slice('pnpm@'.length), storeDir: p.metadata.storeDir }
+  const record = (virtualStoreDir: string) => {
+    writeFileSync(p.metadataPath, JSON.stringify({ ...readModules(p.metadataPath), virtualStoreDir }))
+  }
+
+  expect(profilePackageIssue(p.dir, expected)).toBeUndefined()
+  record('.pnpm')
+  expect(profilePackageIssue(p.dir, expected)).toBeUndefined()
+  record(join(p.modules, '.pnpm'))
+  expect(profilePackageIssue(p.dir, expected)).toBeUndefined()
+  record('node_modules/.pnpm')
+  expect(profilePackageIssue(p.dir, expected)).toBe('the installed pnpm virtual store path is not node_modules/.pnpm')
+}, 20_000)
+
+it('starts a repair for a recorded virtual store outside node_modules/.pnpm', async () => {
+  const p = await profile()
+  writeFileSync(p.metadataPath, JSON.stringify({ ...readModules(p.metadataPath), virtualStoreDir: 'node_modules/.pnpm' }))
+
+  await prepareDesktopProfilePackages(p.dir, p.packageManager)
+
+  const receipt = readFileSync(join(p.dir, '.plugin-manager', 'profile-recovery.log'), 'utf8')
+  expect(receipt).toContain('rebuilding the profile package tree: the installed pnpm virtual store path is not node_modules/.pnpm')
 }, 20_000)
