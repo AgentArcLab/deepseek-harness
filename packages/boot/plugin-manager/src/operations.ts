@@ -1,6 +1,6 @@
 /** Shared profile package operations used by dsh plugin and the running manager. */
 import { once } from 'node:events'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { mkdir, mkdtemp, open, rm } from 'node:fs/promises'
 import { isAbsolute, join, resolve } from 'node:path'
 import { execa } from 'execa'
@@ -293,7 +293,9 @@ async function reinstallLockedProfile(dir: string, options: PnpmRunOptions, env:
   const child = execa(options.command ?? 'pnpm', [
     ...options.args ?? [], 'install', '--frozen-lockfile', '--ignore-scripts', '--prefer-offline',
     '--config.ignore-pnpmfile=true', '--config.recursive-install=false', '--config.fetch-retries=0',
-    '--config.modules-dir=node_modules', '--config.virtual-store-dir=node_modules/.pnpm',
+    '--config.modules-dir=node_modules',
+    // pnpm records its canonical absolute path in .modules.yaml; aliases such as macOS /var are rejected next install.
+    `--config.virtual-store-dir=${join(realpathSync.native(dir), 'node_modules', '.pnpm')}`,
     '--config.lockfile-dir=.', '--config.enable-global-virtual-store=false',
   ], {
     cwd: dir, env: { ...env, CI: 'true' }, extendEnv: false, stdin: 'ignore', reject: false,

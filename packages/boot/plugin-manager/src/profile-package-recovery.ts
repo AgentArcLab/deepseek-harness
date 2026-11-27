@@ -1,6 +1,6 @@
 /** Validate Desktop's local package tree and retain the previous tree during a locked rebuild. */
 import { randomUUID } from 'node:crypto'
-import { lstatSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { mkdir, mkdtemp, rename } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { readProfileManifest, type ProfileManifest } from '@deepseek-ai/dsh-app-boot'
@@ -27,6 +27,12 @@ function localDirectory(path: string): boolean {
   try { stat = lstatSync(path) } catch (error) { if (missing(error)) return false; throw error }
   if (!stat.isDirectory()) throw new Error('profile package path is not an ordinary directory')
   return true
+}
+
+/** Resolve a path the way pnpm records it. The caller may name the same location through a short or
+ * differently cased path, so a recorded path can differ in spelling from the profile path this process holds. */
+function canonicalPath(path: string): string {
+  try { return realpathSync.native(path) } catch { /* An absent path keeps its resolved spelling. */ return path }
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -68,6 +74,8 @@ export function hasProfilePackages(dir: string): boolean {
 }
 
 /** Check the pnpm layout and the packages whose absence can break boot.
+ * A recorded virtual-store path that resolves away from `node_modules/.pnpm` is rejected by pnpm
+ * on the next install, so it reports the same rebuild issue as a mismatched layout.
  * @param dir Initialized Desktop profile directory.
  * @param expected Identity of its bundled pnpm.
  * @returns A safe diagnostic for a broken tree, or undefined when usable.
@@ -84,6 +92,11 @@ export function profilePackageIssue(dir: string, expected: ProfilePnpmIdentity):
   if (semver.major(installed) !== semver.major(expected.version)) return `pnpm ${installed} → ${expected.version}`
   if (typeof metadata?.storeDir !== 'string' || !isAbsolute(metadata.storeDir)
     || relative(expected.storeDir, metadata.storeDir) !== '') return 'the installed pnpm store differs from the configured store'
+  const virtualStoreDir = typeof metadata.virtualStoreDir === 'string'
+    ? resolve(modules, metadata.virtualStoreDir) : join(modules, '.pnpm')
+  if (relative(canonicalPath(join(modules, '.pnpm')), canonicalPath(virtualStoreDir)) !== '') {
+    return 'the installed pnpm virtual store path is not node_modules/.pnpm'
+  }
 
   const scope = join(modules, '@deepseek-ai')
   const coreNames = new Set(localCoreNames(scope).map(name => `@deepseek-ai/${name}`))
