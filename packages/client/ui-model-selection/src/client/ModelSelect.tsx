@@ -73,10 +73,18 @@ export function presentationGroups(groups: readonly ModelProviderGroup[], select
   const output = new Map<string, { provider: { id: string; name: string }
     rows: Map<string, ModelProviderGroup['models'][number] & {
       route: { id: string; name: string }
+      direct: boolean
     }> }>()
+  const hasOfficialDeepSeek = groups.some(group => group.id === 'deepseek-official'
+    || group.models.some(model => model.presentationProvider?.id === 'deepseek-official'))
   for (const group of groups) {
     for (const model of group.models) {
-      const provider = model.presentationProvider ?? { id: group.id, name: group.name }
+      const provider = model.presentationProvider ?? (
+        (group.id === 'deepseek-official' || group.id === 'deepseek-account' && hasOfficialDeepSeek) ? { id: 'deepseek-official', name: 'DeepSeek 官方' }
+          : group.id === 'agentkit-studio-harness-service' || group.id === 'agentkit-studio-cloud'
+            ? { id: 'unknown-upstream', name: '来源未标明' }
+            : { id: group.id, name: group.name }
+      )
       let display = output.get(provider.id)
       if (display === undefined) {
         display = { provider, rows: new Map() }
@@ -85,8 +93,11 @@ export function presentationGroups(groups: readonly ModelProviderGroup[], select
       const previous = display.rows.get(model.id)
       const current = selected?.provider === group.id && selected.model === model.id
       const previousCurrent = selected?.provider === previous?.route.id && selected?.model === model.id
-      if (previous === undefined || current || !previousCurrent && previous.route.id !== provider.id && group.id === provider.id) {
-        display.rows.set(model.id, { ...model, route: { id: group.id, name: group.name } })
+      const direct = model.presentationProvider === undefined || group.id === provider.id
+        || group.id.startsWith('agentkit-studio-') && group.id !== 'agentkit-studio-harness-service'
+          && group.id !== 'agentkit-studio-cloud'
+      if (previous === undefined || current || !previousCurrent && direct && !previous.direct) {
+        display.rows.set(model.id, { ...model, route: { id: group.id, name: group.name }, direct })
       }
     }
   }
@@ -172,7 +183,9 @@ export function ModelSelect(
   const selectedIndex = state.current === null
     ? -1
     : choices.findIndex(c => c.selection.provider === state.current?.provider && c.selection.model === state.current.model)
-  const currentChoice = choices[selectedIndex]
+  const currentChoice = choices[selectedIndex] ?? (state.current?.provider === 'routemind-auto'
+    ? choices.find(choice => choice.selection.provider === 'routemind-auto' && choice.selection.model === 'auto')
+    : undefined)
   const reasoning = currentChoice?.model.reasoning
   const effectiveEffort = state.current?.reasoningEffort ?? reasoning?.defaultEffort
   const effortLabel = currentChoice === undefined

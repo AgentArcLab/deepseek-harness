@@ -5562,6 +5562,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the disposer that unregisters the provider.',
       },
       {
+        signature: 'registerModelSearch(resolve: ResolveModelSearch): () => void',
+        description: 'Register a search resolver for requests backed by a specific model.',
+        parameters: [{ name: 'resolve', description: 'return a search for an exact provider/model, or undefined to use ordinary provider selection.' }],
+        returns: 'the disposer that removes the resolver.',
+      },
+      {
         signature: 'registerFetchProvider(provider: WebFetchProvider): () => void',
         description: 'Register a fetch provider, with the listing, disposal, and event behavior of WebRuntime.registerSearchProvider. Throws WebError `WEB_DUPLICATE_PROVIDER` if its id is already registered for fetch.',
         parameters: [{ name: 'provider', description: 'the provider; its `id` is the registry key.' }],
@@ -5574,15 +5580,15 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'detached `{ id, title, description }` entries per capability, in registration order.',
       },
       {
-        signature: 'async search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult>',
+        signature: 'async search(request: WebSearchRequest, signal?: AbortSignal, model?: WebSearchModel): Promise<WebSearchResult>',
         description: 'Run one search through the selected provider. Resolves the provider at call time with the selection rules above; throws WebError when the capability cannot run. The seam enforces `request.maxResults` on the result: if the provider over-returns, `sources[]` is truncated and `truncated` set.',
-        parameters: [{ name: 'request', description: 'the query, the optional result limit, and the route of the model request the search serves.' }, { name: 'signal', description: 'optional cancellation signal forwarded to the provider.' }],
+        parameters: [{ name: 'request', description: 'the query, the optional result limit, and the route of the model request the search serves.' }, { name: 'signal', description: 'optional cancellation signal forwarded to the provider.' }, { name: 'model', description: 'exact active provider/model route eligible for model-backed search.' }],
         returns: 'the provider\'s results, capped to `request.maxResults`.',
       },
       {
-        signature: 'async searchReady(llmProvider?: string): Promise<boolean>',
+        signature: 'async searchReady(llmProvider?: string, model?: string): Promise<boolean>',
         description: 'Whether the provider `search()` would select can authenticate a search made for a model request on the `llmProvider` chat route. Asks only that provider\'s `ready()`; one without `ready()` counts as ready. Makes no network calls. A selection failure answers true, because `search()` reports that failure as a structured `WebError`.',
-        parameters: [{ name: 'llmProvider', description: 'the provider route id of the model request, when known.' }],
+        parameters: [{ name: 'llmProvider', description: 'the provider route id of the model request, when known.' }, { name: 'model', description: 'the exact model id on that route, when known.' }],
         returns: 'false only when the selected provider reports that it cannot authenticate.',
       },
       {
@@ -9366,7 +9372,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LlmModelInfo',
-    declaration: 'export interface LlmModelInfo {\n    provider: string;\n    id: string;\n    name: string;\n    description?: string;\n    inputModalities?: readonly ModelModality[];\n    badge?: LlmModelBadge;\n}',
+    declaration: 'export interface LlmModelInfo {\n    provider: string;\n    id: string;\n    name: string;\n    description?: string;\n    presentationProvider?: {\n        id: string;\n        name: string;\n    };\n    inputModalities?: readonly ModelModality[];\n    badge?: LlmModelBadge;\n}',
   },
   {
     name: 'LlmModelReasoningInfo',
@@ -9530,7 +9536,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'MarketSource',
-    declaration: 'export type MarketSource = {\n    readonly type: \'npm\';\n    readonly registry?: string;\n} | {\n    readonly type: \'git\';\n    readonly url: string;\n    readonly commit: string;\n    readonly path?: string;\n};',
+    declaration: 'export type MarketSource = {\n    readonly type: \'npm\';\n    readonly registry?: string;\n} | {\n    readonly type: \'git\';\n    readonly url: string;\n    readonly commit: string;\n    readonly path?: string;\n} | {\n    readonly type: \'tarball\';\n    readonly url: string;\n};',
   },
   {
     name: 'MarketVersion',
@@ -9746,7 +9752,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ModelCatalogModel',
-    declaration: 'export interface ModelCatalogModel {\n    readonly id: string;\n    readonly name: string;\n    readonly description?: string;\n    readonly reasoning?: ModelReasoning;\n    readonly badge?: LlmModelBadge;\n}',
+    declaration: 'export interface ModelCatalogModel {\n    readonly id: string;\n    readonly name: string;\n    readonly description?: string;\n    readonly presentationProvider?: {\n        readonly id: string;\n        readonly name: string;\n    };\n    readonly inputModalities?: readonly string[];\n    readonly contextWindow?: number;\n    readonly reasoning?: ModelReasoning;\n    readonly badge?: LlmModelBadge;\n}',
   },
   {
     name: 'ModelMessageSource',
@@ -9771,6 +9777,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ModelReasoningEffort',
     declaration: 'export interface ModelReasoningEffort {\n    readonly id: string;\n    readonly name: string;\n    readonly description?: string;\n}',
+  },
+  {
+    name: 'ModelSearch',
+    declaration: 'export type ModelSearch = (request: WebSearchRequest, signal?: AbortSignal) => Promise<WebSearchResult>;',
   },
   {
     name: 'ModEvents',
@@ -10030,7 +10040,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PiAiModelProfile',
-    declaration: 'export interface PiAiModelProfile {\n    id: string;\n    name?: string;\n    contextWindow?: number;\n    maxTokens?: number;\n    input?: PiAiModality[];\n    reasoningEfforts?: false | PiAiReasoningEfforts;\n    compat?: PiAiCompatProfile;\n}',
+    declaration: 'export interface PiAiModelProfile {\n    id: string;\n    name?: string;\n    contextWindow?: number;\n    maxTokens?: number;\n    input?: PiAiModality[];\n    reasoningEfforts?: false | PiAiReasoningEfforts;\n    defaultReasoningEffort?: ModelThinkingLevel;\n    compat?: PiAiCompatProfile;\n}',
   },
   {
     name: 'PiAiProviderProfile',
@@ -10234,7 +10244,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ProfilePnpmInvocation',
-    declaration: 'export interface ProfilePnpmInvocation {\n    readonly command: string;\n    readonly args: readonly string[];\n    readonly env: Readonly<Record<string, string>>;\n}',
+    declaration: 'export interface ProfilePnpmInvocation {\n    readonly command: string;\n    readonly args: readonly string[];\n    readonly env: Readonly<Record<string, string>>;\n    readonly repairProfile?: boolean;\n}',
   },
   {
     name: 'ProfileReconciliation',
@@ -10615,6 +10625,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ResolvedSubagentStartRequest',
     declaration: 'export interface ResolvedSubagentStartRequest extends SubagentStartRequest {\n    readonly cwd: string;\n}',
+  },
+  {
+    name: 'ResolveModelSearch',
+    declaration: 'export type ResolveModelSearch = (model: WebSearchModel) => Promise<ModelSearch | undefined>;',
   },
   {
     name: 'RestartReason',
@@ -12919,6 +12933,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WebRouteKind',
     declaration: 'export type WebRouteKind = \'exact\' | \'prefix\';',
+  },
+  {
+    name: 'WebSearchModel',
+    declaration: 'export interface WebSearchModel {\n    readonly provider: string;\n    readonly model: string;\n}',
   },
   {
     name: 'WebSearchProvider',

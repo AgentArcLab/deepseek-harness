@@ -106,6 +106,8 @@ export interface ModelCatalogModel {
   readonly name: string
   readonly description?: string
   readonly presentationProvider?: { readonly id: string; readonly name: string }
+  readonly inputModalities?: readonly string[]
+  readonly contextWindow?: number
   readonly reasoning?: ModelReasoning
   /** Provider-authored label shown beside the name; display data only. */
   readonly badge?: LlmModelBadge

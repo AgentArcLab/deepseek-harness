@@ -1336,10 +1336,10 @@ describe('web tools offered by route readiness', () => {
     expect((await step()).tools).toContain('web_search')
     select('deepseek-official')
     expect((await step()).tools).not.toContain('web_search')
-    // Another model on the same route keeps the answer without asking again.
+    // Model-backed search can differ between models on one provider route.
     select('deepseek-official', 'deepseek-v4-pro')
     expect((await step()).tools).not.toContain('web_search')
-    expect(asked).toEqual(['deepseek-account', 'deepseek-official'])
+    expect(asked).toEqual(['deepseek-account', 'deepseek-official', 'deepseek-official'])
     select('deepseek-account')
     expect((await step()).tools).toContain('web_search')
   })

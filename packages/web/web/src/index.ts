@@ -44,6 +44,19 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
+/** Exact model route that admitted a model-backed search. */
+export interface WebSearchModel {
+  readonly provider: string
+  readonly model: string
+}
+
+/** One search implementation selected for an exact model route. */
+export type ModelSearch = (
+  request: WebSearchRequest, signal?: AbortSignal,
+) => Promise<WebSearchResult>
+/** Resolve the model-backed search for an exact route, or decline it for ordinary provider selection. */
+export type ResolveModelSearch = (model: WebSearchModel) => Promise<ModelSearch | undefined>
+
 /** Selection inputs for execution-time provider resolution. */
 interface Selection<P> {
   /** The configured provider id for this capability, if any. */
@@ -112,6 +125,7 @@ export class WebRuntime extends TypertRemoteService {
     fetchProvider: z.string().volatile(),
   })
 
+  private readonly modelSearch = new Set<ResolveModelSearch>()
   private searchProviders = new Map<string, WebSearchProvider>()
   private fetchProviders = new Map<string, WebFetchProvider>()
   private readonly searchProviderEnv: string | undefined
@@ -134,6 +148,19 @@ export class WebRuntime extends TypertRemoteService {
    */
   registerSearchProvider(provider: WebSearchProvider): () => void {
     return this.registerProvider(this.searchProviders, provider)
+  }
+
+  /**
+   * Register a search resolver for requests backed by a specific model.
+   * @param resolve - return a search for an exact provider/model, or undefined to use ordinary provider selection.
+   * @returns the disposer that removes the resolver.
+   */
+  registerModelSearch(resolve: ResolveModelSearch): () => void {
+    if (this.modelSearch.size !== 0) {
+      throw new WebError('a model search resolver is already registered', 'WEB_DUPLICATE_PROVIDER')
+    }
+    this.modelSearch.add(resolve)
+    return () => { this.modelSearch.delete(resolve) }
   }
 
   /**
@@ -202,10 +229,15 @@ export class WebRuntime extends TypertRemoteService {
    * if the provider over-returns, `sources[]` is truncated and `truncated` set.
    * @param request - the query, the optional result limit, and the route of the model request the search serves.
    * @param signal - optional cancellation signal forwarded to the provider.
+   * @param model - exact active provider/model route eligible for model-backed search.
    * @returns the provider's results, capped to `request.maxResults`.
    */
-  async search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult> {
-    const result = await this.selectSearchProvider(request.llmProvider).search(request, signal)
+  async search(request: WebSearchRequest, signal?: AbortSignal, model?: WebSearchModel): Promise<WebSearchResult> {
+    const search = model === undefined ? undefined : await this.modelSearch.values().next().value?.(model)
+    signal?.throwIfAborted()
+    const result = search === undefined
+      ? await this.selectSearchProvider(request.llmProvider).search(request, signal)
+      : await search(request, signal)
     return capSources(result, request.maxResults)
   }
 
@@ -215,9 +247,13 @@ export class WebRuntime extends TypertRemoteService {
    * one without `ready()` counts as ready. Makes no network calls. A selection failure
    * answers true, because `search()` reports that failure as a structured `WebError`.
    * @param llmProvider - the provider route id of the model request, when known.
+   * @param model - the exact model id on that route, when known.
    * @returns false only when the selected provider reports that it cannot authenticate.
    */
-  async searchReady(llmProvider?: string): Promise<boolean> {
+  async searchReady(llmProvider?: string, model?: string): Promise<boolean> {
+    const resolve = this.modelSearch.values().next().value
+    if (llmProvider !== undefined && model !== undefined && resolve !== undefined
+      && await resolve({ provider: llmProvider, model }) !== undefined) return true
     return await selectedProviderReady(() => this.selectSearchProvider(llmProvider), llmProvider)
   }
 
