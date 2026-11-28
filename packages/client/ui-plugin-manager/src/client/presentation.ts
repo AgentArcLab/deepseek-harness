@@ -149,8 +149,8 @@ export function packageText(
   if (isBuiltInRouteMind(pkg)) return {
     title: resolveText({ zh: 'RouteMind 智能路由', en: 'RouteMind' }),
     description: resolveText({
-      zh: '通过 RouteMind 网关自动选择模型，在对话选模菜单中查看模型评分和价格。',
-      en: 'Route requests through the RouteMind gateway and see model scores and prices in the conversation model picker.',
+      zh: '面向 Studio 和 AgentKit 的智能路由，按任务自动选择合适的星流模型。',
+      en: 'Task-aware routing for Studio and AgentKit, with automatic StarFlow model selection.',
     }),
     beta: false,
   }

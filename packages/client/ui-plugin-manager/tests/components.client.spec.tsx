@@ -266,7 +266,8 @@ describe('PluginManagerPage', () => {
 
   it.each([[false, false], [true, true], [true, false]])('renders bundled RouteMind once in built-ins (market install: %s, enabled: %s)', (installed, enabled) => {
     const name = 'routemind-studio'
-    const { actions } = renderTab({ packages: [pkg({ name, availability: 'installation', version: '0.1.2', installed, enabled, removable: false })] })
+    const { actions } = renderTab({ packages: [pkg({ name, availability: 'installation', version: '0.1.2', installed, enabled, removable: false,
+      rows: [row({ moduleName: name, meta: { description: 'Legacy gateway description' } })] })] })
     const selector = '[data-plugin-package="routemind-studio"]'
     expect(document.querySelectorAll(selector)).toHaveLength(1)
     const basic = document.querySelector('[data-plugin-group="basic"]') as HTMLElement
@@ -278,6 +279,10 @@ describe('PluginManagerPage', () => {
     expect(actions.setEnabled).toHaveBeenCalledExactlyOnceWith(name, !enabled)
     fireEvent.click(within(basic).getByRole('button', { name: 'View RouteMind' }))
     expect(screen.getByRole('heading', { name: 'RouteMind' })).toBeTruthy()
+    expect(screen.getByText('Task-aware routing for Studio and AgentKit, with automatic StarFlow model selection.')).toBeTruthy()
+    expect(screen.getByText('RouteMind Studio integration')).toBeTruthy()
+    expect(screen.getByText('Adds Auto and displays available model scores and prices.')).toBeTruthy()
+    expect(screen.queryByText('Legacy gateway description')).toBeNull()
     expect(document.querySelector('[data-plugin-detail="routemind-studio"] [data-studio-plugin-artwork="routemind"]')).toBeTruthy()
     expect(within(document.querySelector('[data-plugin-source]') as HTMLElement).getByText(en.sourceBuiltIn)).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Uninstall RouteMind' })).toBeNull()

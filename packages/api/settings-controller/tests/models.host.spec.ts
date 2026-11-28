@@ -126,6 +126,59 @@ describe('models catalog', () => {
     } finally { await ctx.fiber.dispose() }
   })
 
+  it('hides only saved RouteMind aliases before resolving the models shown in the catalog', async () => {
+    const { ctx, models } = await boot()
+    const presets = ['auto-cost', 'auto-balance', 'auto-quality']
+    const aliases = (provider: string) => presets.map(id => ({ provider, id, name: id }))
+    ctx.llm.registerAdapter(['routemind-auto'], new CatalogAdapter('Auto', [
+      { provider: 'routemind-auto', id: 'auto', name: 'Auto' },
+      ...aliases('routemind-auto'),
+    ]))
+    ctx.llm.registerAdapter(['saved-route'], new CatalogAdapter('RouteMind Legacy',
+      aliases('saved-route'), undefined, new Error('hidden aliases must not be resolved')))
+    ctx.llm.registerAdapter(['other'], new CatalogAdapter('RouteMinder', aliases('other')))
+    try {
+      const catalog = await models.catalog()
+      expect(catalog.failures).toEqual([])
+      expect(catalog.routableProviders).toEqual(['routemind-auto', 'other'])
+      expect(catalog.groups).toEqual([
+        { id: 'routemind-auto', name: 'Auto', models: [{ id: 'auto', name: 'Auto' }] },
+        { id: 'other', name: 'RouteMinder', models: presets.map(id => ({ id, name: id })) },
+      ])
+      // Filtering is a selector concern. Existing Sessions retain their saved route.
+      await expect(ctx.llm.isModelInCatalog('routemind-auto', 'auto-quality')).resolves.toBe(true)
+    } finally { await ctx.fiber.dispose() }
+  })
+
+  it('keeps the request route while projecting supplier and exact model capabilities', async () => {
+    const { ctx, models } = await boot()
+    const provider = 'agentkit-studio-harness-service'
+    const presentationProvider = { id: 'upstream', name: 'Upstream' }
+    ctx.llm.registerAdapter([provider], new class extends CatalogAdapter {
+      override resolveModel(route: string, model: string): Promise<LlmResolvedModelInfo> {
+        if (model !== 'vision') return super.resolveModel(route, model)
+        return Promise.resolve({
+          provider: route, id: model, name: model,
+          context: { contextWindow: 131072 }, inputModalities: ['text', 'image'],
+        })
+      }
+    }('Hosted', [
+      { provider, id: 'vision', name: 'Vision', presentationProvider, inputModalities: ['text'] },
+      { provider, id: 'text', name: 'Text', inputModalities: ['text'] },
+    ]))
+    try {
+      const catalog = await models.catalog()
+      expect(catalog.failures).toEqual([])
+      expect(catalog.routableProviders).toEqual([provider])
+      expect(catalog.groups).toEqual([{
+        id: provider, name: 'Hosted', models: [
+          { id: 'vision', name: 'Vision', presentationProvider, contextWindow: 131072, inputModalities: ['text', 'image'] },
+          { id: 'text', name: 'Text', inputModalities: ['text'] },
+        ],
+      }])
+    } finally { await ctx.fiber.dispose() }
+  })
+
   it('preserves optional catalog metadata and string provider failures', async () => {
     const { ctx, models } = await boot()
     ctx.llm.registerAdapter(['plain'], new CatalogAdapter('Plain', [

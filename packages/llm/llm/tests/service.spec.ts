@@ -682,6 +682,7 @@ describe('LlmRuntime', () => {
       id: 'fast',
       name: 'Fast',
       description: 'Low latency',
+      presentationProvider: { id: 'starflow', name: '星流' },
       inputModalities: ['text'] as const,
     }
     ctx.llm.registerAdapter(['catalog'], new CatalogAdapter(provider, [model]))
@@ -691,14 +692,17 @@ describe('LlmRuntime', () => {
     expect(providers).toEqual([provider])
     expect(models).toEqual([model])
     expect(models[0]!.inputModalities).not.toBe(model.inputModalities)
+    expect(models[0]!.presentationProvider).not.toBe(model.presentationProvider)
 
     providers[0]!.name = 'mutated'
     models[0]!.name = 'mutated'
+    models[0]!.presentationProvider!.name = 'mutated'
     provider.name = 'source mutated'
     model.name = 'source mutated'
     expect(ctx.llm.listProviders()).toEqual([{ id: 'catalog', name: 'Catalog Provider' }])
     await expect(ctx.llm.listModels('catalog')).resolves.toEqual([{
       provider: 'catalog', id: 'fast', name: 'source mutated', description: 'Low latency', inputModalities: ['text'],
+      presentationProvider: { id: 'starflow', name: '星流' },
     }])
   })
 
