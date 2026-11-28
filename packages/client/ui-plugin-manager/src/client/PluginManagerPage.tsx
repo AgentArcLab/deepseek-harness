@@ -868,6 +868,14 @@ function PackageDetail({
   const newer = versionUpdate(versions)
   const status = packageStatus(pkg)
   const subject: PluginsSubject = { kind: 'bundle', pkg: packageRef(pkg) }
+  const rows = isBuiltInRouteMind(pkg) ? pkg.rows.map(row => row.moduleName !== 'routemind-studio' ? row : {
+    ...row,
+    meta: {
+      ...row.meta,
+      title: { zh: 'RouteMind Studio 集成', en: 'RouteMind Studio integration' },
+      description: { zh: '提供 Auto 入口，并在模型菜单展示已有评分和价格。', en: 'Adds Auto and displays available model scores and prices.' },
+    },
+  }) : pkg.rows
   return (
     <div className={css.detail} data-plugin-detail={pkg.name}>
       <DetailTop
@@ -941,7 +949,7 @@ function PackageDetail({
         ))}
         {/* A Host error with no rows can mean the Host never read the patch, so the page does not claim the bundle has no components. */}
         {pkg.availability === 'missing' || (pkg.error !== undefined && pkg.rows.length === 0) ? null : (<RowsSection
-          rows={pkg.rows}
+          rows={rows}
           t={t}
           resolveText={resolveText}
           toggle={pkg.enabled ? { busy: row => busy || rowBusy(row), onSetEnabled: onSetRowEnabled } : undefined}
