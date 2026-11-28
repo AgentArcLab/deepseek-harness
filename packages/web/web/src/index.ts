@@ -126,6 +126,7 @@ export class WebRuntime extends TypertRemoteService {
   })
 
   private readonly modelSearch = new Set<ResolveModelSearch>()
+  private readonly searchOverride = new Set<{ search: ModelSearch }>()
   private searchProviders = new Map<string, WebSearchProvider>()
   private fetchProviders = new Map<string, WebFetchProvider>()
   private readonly searchProviderEnv: string | undefined
@@ -161,6 +162,18 @@ export class WebRuntime extends TypertRemoteService {
     }
     this.modelSearch.add(resolve)
     return () => { this.modelSearch.delete(resolve) }
+  }
+
+  /**
+   * Install a Host-owned anonymous search fallback for otherwise unconfigured conversations.
+   * @param search - the anonymous search implementation used after native model and configured-provider routes.
+   * @returns the disposer that removes the fallback.
+   */
+  registerSearchOverride(search: ModelSearch): () => void {
+    if (this.searchOverride.size !== 0) throw new WebError('a search override is already registered', 'WEB_DUPLICATE_PROVIDER')
+    const registration = { search }
+    this.searchOverride.add(registration)
+    return () => { this.searchOverride.delete(registration) }
   }
 
   /**
@@ -233,7 +246,10 @@ export class WebRuntime extends TypertRemoteService {
    * @returns the provider's results, capped to `request.maxResults`.
    */
   async search(request: WebSearchRequest, signal?: AbortSignal, model?: WebSearchModel): Promise<WebSearchResult> {
-    const search = model === undefined ? undefined : await this.modelSearch.values().next().value?.(model)
+    const resolve = this.modelSearch.values().next().value
+    const modelSearch = model === undefined || resolve === undefined ? undefined : await resolve(model)
+    const configured = this.config.searchProvider.get() ?? this.searchProviderEnv
+    const search = modelSearch ?? (configured === undefined ? this.searchOverride.values().next().value?.search : undefined)
     signal?.throwIfAborted()
     const result = search === undefined
       ? await this.selectSearchProvider(request.llmProvider).search(request, signal)
@@ -254,6 +270,8 @@ export class WebRuntime extends TypertRemoteService {
     const resolve = this.modelSearch.values().next().value
     if (llmProvider !== undefined && model !== undefined && resolve !== undefined
       && await resolve({ provider: llmProvider, model }) !== undefined) return true
+    const configured = this.config.searchProvider.get() ?? this.searchProviderEnv
+    if (configured === undefined && this.searchOverride.size !== 0) return true
     return await selectedProviderReady(() => this.selectSearchProvider(llmProvider), llmProvider)
   }
 

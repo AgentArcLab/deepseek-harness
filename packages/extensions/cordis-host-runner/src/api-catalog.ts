@@ -5568,6 +5568,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the disposer that removes the resolver.',
       },
       {
+        signature: 'registerSearchOverride(search: ModelSearch): () => void',
+        description: 'Install a Host-owned anonymous search fallback for otherwise unconfigured conversations.',
+        parameters: [{ name: 'search', description: 'the anonymous search implementation used after native model and configured-provider routes.' }],
+        returns: 'the disposer that removes the fallback.',
+      },
+      {
         signature: 'registerFetchProvider(provider: WebFetchProvider): () => void',
         description: 'Register a fetch provider, with the listing, disposal, and event behavior of WebRuntime.registerSearchProvider. Throws WebError `WEB_DUPLICATE_PROVIDER` if its id is already registered for fetch.',
         parameters: [{ name: 'provider', description: 'the provider; its `id` is the registry key.' }],
