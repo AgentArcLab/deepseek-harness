@@ -15,7 +15,7 @@ import type { Message } from '@deepseek-ai/dsh-llm'
 import { SessionLogOffset, SessionSeq } from './types.ts'
 import type { TypertLookup } from '@deepseek-ai/dsh-typert-protocol'
 import type { CreateSessionOptions, EpochHeader, PluginRecord, PluginRecordMap, PluginRecordType, PrepareSessionOptions, RequestContext, SessionEvent, SessionEventInput, SessionEventMap, SessionEventType, SessionHeader, SessionId, SessionSeedEventState, SurfaceIntent, SurfaceEventType } from './types.ts'
-import { SurfaceManager, validateSessionEventData, validateSurfaceMetadata } from './surface.ts'
+import { isSurfaceEligibleType, SurfaceManager, validateSessionEventData, validateSurfaceMetadata } from './surface.ts'
 import type { SessionSurface, SessionMessageProjection } from './surface.ts'
 import { foldRequestHeader } from './request-header.ts'
 import { ToolHistoryProjection } from './tool-history.ts'
@@ -270,14 +270,19 @@ export function pluginRecordOf(event: SessionEvent): PluginRecord | undefined {
 function snapshotAppend(
   type: SessionEventType,
   data: SessionEventMap[SessionEventType] | undefined,
-  opts: SurfaceIntent | undefined,
+  opts: (SurfaceIntent & { ignorable?: true }) | undefined,
   subject: string,
 ) {
   const surfaceOp = opts?.surfaceOp
   const sourceEventSeqs = opts?.sourceEventSeqs
+  const ignorable: unknown = opts?.ignorable
+  if (ignorable !== undefined && (ignorable !== true || isSurfaceEligibleType(type))) {
+    throw new Error('ignorable must be true and is allowed only for non-surface informational events')
+  }
   const dataSnapshot = snapshotJsonValue(data)
   if (dataSnapshot === undefined) throw new Error(`${subject} carries non-JSON-serializable data`)
   const surface = snapshotJsonValue({
+    ...ignorable === undefined ? {} : { ignorable },
     ...sourceEventSeqs === undefined ? {} : { sourceEventSeqs },
     ...surfaceOp === undefined ? {} : { surfaceOp },
   })
@@ -529,6 +534,9 @@ export class Session {
    *   rejected by the compiler for non-surface types like `turn/start` or
    *   `assistant/attempt`. Assistant messages embed their exact provider
    *   stream and cannot cite top-level source events.
+   *   Non-surface informational events may instead pass `ignorable: true`
+   *   when omitting them cannot affect model history or execution recovery.
+   *   Message-producing events cannot use this marker.
    * @returns the logged event — its assigned `seq`/`time` plus the SNAPSHOT of
    *   `data` that entered the log, so reading `event.data` back sees the logged
    *   value, never the caller's still-mutable input.
@@ -552,12 +560,12 @@ export class Session {
   append<T extends SessionEventType>(
     type: T,
     data: SessionEventMap[T],
-    ...opts: T extends SurfaceEventType ? [opts: SurfaceIntent<T>] : []
+    ...opts: T extends SurfaceEventType ? [opts: SurfaceIntent<T>] : [opts?: { ignorable: true }]
   ): SessionEvent<T>
   append(
     type: SessionEventType | readonly SessionEventInput[],
     data?: SessionEventMap[SessionEventType],
-    ...opts: [opts?: SurfaceIntent]
+    ...opts: [opts?: SurfaceIntent & { ignorable?: true }]
   ): SessionEvent | readonly SessionEvent[] {
     if (typeof type !== 'string') return this.#appendEvents(type)
     this.publicationEntry()
