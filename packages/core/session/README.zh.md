@@ -79,6 +79,8 @@ export function transcriptEvents(events: readonly SessionEvent[]): SessionEvent[
 
 surface 事件（`system/message`、`developer/message`、`user/message`、`assistant/message`、`tool/result`）在类型化事件与追加输入中都必须带有 `surfaceOp`。替换操作仅接受 `{ op: 'replace', startSeq, endSeq }`，端点为包含边界的 `SessionSeq`，按当前 surface 顺序解释。assistant 消息会嵌入精确、紧凑的提供方流，并禁止 `sourceEventSeqs`。已知仅日志事件禁止这两个元数据字段，且从不产生消息。
 
+仅作信息展示的非 surface 事件可向 `session.append` 传入 `{ ignorable: true }`。只有省略该事件不影响模型历史或执行恢复时才能使用。标记随事件持久化，允许未安装生产插件的读取方保留事件而不解释它；产生消息的事件不能使用该标记。
+
 `developer/message` 存储工具添加名称，以及指向更早 `request/header` 的 `headerSeq` 引用。仅在存在添加块时必须携带该引用，每个名称必须在所引用的请求头中恰好对应一个完整模式。移除块仅记录工具名称，不携带请求头引用。重启、fork 和 surface 替换保留历史请求头；较早添加的定义不由当前注册表或最新请求头决定。`sourceEventSeqs` 继续描述派生来源及被替换节点。
 
 `system/message` 存储模型可见系统文本，包括带来源归属的准入，以及压缩后下一次模型尝试时重建的指令。可选来源元数据将规范段文本与来源关联通知区分开来；适配器将记录的内容块格式化为提供方请求。[system-prompt 包](../system-prompt/README.zh.md) 负责每个 Session 的比较与提示词组装。空内容系统节点不投影为消息。surface 折叠保护第 0 号节点的 `system/message` 不被替换，除非系统事件恰好替换该节点；后续系统节点可被压缩遮蔽。

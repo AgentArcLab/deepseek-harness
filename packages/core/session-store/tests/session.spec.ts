@@ -31,6 +31,18 @@ declare module '@deepseek-ai/dsh-llm' {
 }
 
 describe('Session', () => {
+  it('persists explicit informational markers without changing model history', async () => {
+    const ctx = await memoryContext()
+    const session = await fixtureSession(ctx, brandString<SessionId>('informational'))
+    const required = session.append('turn/start', { turn: 1 })
+    expect(required.ignorable).toBeUndefined()
+    const event = session.append('assistant/attempt', { turn: 1, step: 1, stream: [] }, { ignorable: true })
+    expect(event.ignorable).toBe(true)
+    expect((await fixtureSession(ctx, brandString<SessionId>('restored-info'), [required, event])).deriveMessages()).toEqual([])
+    expect(() => session.append('turn/start', { turn: 1 }, { ignorable: false } as never)).toThrow(/ignorable must be true/)
+    expect(() => session.append('user/message', createUserMessage({ content: [], source: { kind: 'user' } }), { surfaceOp: 'append', ignorable: true } as never)).toThrow(/non-surface/)
+  })
+
   it('exposes one stable readonly surface view', async () => {
     const ctx = await memoryContext()
     const session = (await fixtureSession(ctx, brandString<SessionId>('surface-view')))

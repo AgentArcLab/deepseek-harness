@@ -13,6 +13,7 @@ import type { Scoped } from '@deepseek-ai/dsh-scope'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { Message, ToolHistory } from '@deepseek-ai/dsh-llm'
 import {
+  isSurfaceEligibleType,
   needsInheritedSeedMarker,
   SessionLogOffset,
   SessionSeq,
@@ -179,14 +180,19 @@ export function pluginRecordOf(event: SessionEvent): PluginRecord | undefined {
 function snapshotAppend(
   type: SessionEventType,
   data: SessionEventMap[SessionEventType] | undefined,
-  opts: SurfaceIntent | undefined,
+  opts: (SurfaceIntent & { ignorable?: true }) | undefined,
   subject: string,
 ) {
   const surfaceOp = opts?.surfaceOp
   const sourceEventSeqs = opts?.sourceEventSeqs
+  const ignorable: unknown = opts?.ignorable
+  if (ignorable !== undefined && (ignorable !== true || isSurfaceEligibleType(type))) {
+    throw new Error('ignorable must be true and is allowed only for non-surface informational events')
+  }
   const dataSnapshot = snapshotJsonValue(data)
   if (dataSnapshot === undefined) throw new Error(`${subject} carries non-JSON-serializable data`)
   const surface = snapshotJsonValue({
+    ...ignorable === undefined ? {} : { ignorable },
     ...sourceEventSeqs === undefined ? {} : { sourceEventSeqs },
     ...surfaceOp === undefined ? {} : { surfaceOp },
   })
@@ -362,12 +368,12 @@ export class Session implements SessionInterface {
   append<T extends SessionEventType>(
     type: T,
     data: SessionEventMap[T],
-    ...opts: T extends SurfaceEventType ? [opts: SurfaceIntent<T>] : []
+    ...opts: T extends SurfaceEventType ? [opts: SurfaceIntent<T>] : [opts?: { ignorable: true }]
   ): SessionEvent<T>
   append(
     type: SessionEventType | readonly SessionEventInput[],
     data?: SessionEventMap[SessionEventType],
-    ...opts: [opts?: SurfaceIntent]
+    ...opts: [opts?: SurfaceIntent & { ignorable?: true }]
   ): SessionEvent | readonly SessionEvent[] {
     if (typeof type !== 'string') return this.#appendEvents(type)
     this.publicationEntry()
