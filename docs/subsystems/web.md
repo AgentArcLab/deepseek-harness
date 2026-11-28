@@ -193,6 +193,13 @@ registerSearchProvider(provider: WebSearchProvider): () => void
 registerModelSearch(resolve: ResolveModelSearch): () => void
 
 /**
+ * Install a Host-owned anonymous search fallback for otherwise unconfigured conversations.
+ * @param search - the anonymous search implementation used after native model and configured-provider routes.
+ * @returns the disposer that removes the fallback.
+ */
+registerSearchOverride(search: ModelSearch): () => void
+
+/**
  * Register a fetch provider, with the listing, disposal, and event behavior
  * of {@link WebRuntime.registerSearchProvider}. Throws {@link WebError}
  * `WEB_DUPLICATE_PROVIDER` if its id is already registered for fetch.

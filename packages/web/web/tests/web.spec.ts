@@ -142,6 +142,40 @@ describe('WebRuntime provider listing', () => {
 })
 
 describe('WebRuntime execution resolution', () => {
+  it('uses host search after native model search, including before a request context exists', async () => {
+    const { web } = await mountWeb()
+    web.registerSearchProvider({
+      ...makeSearchProvider('configured', available, () => Promise.resolve(searchResult('configured'))),
+      ready: () => Promise.resolve(false),
+    })
+    await expect(web.searchReady('external', 'model')).resolves.toBe(false)
+    const dispose = web.registerSearchOverride(async ({ query }) => searchResult(query))
+    await expect(web.searchReady()).resolves.toBe(true)
+    await expect(web.search({ query: 'anonymous' })).resolves.toMatchObject({ content: 'anonymous' })
+    const disposeNative = web.registerModelSearch(async ({ provider, model }) =>
+      provider === 'external' && model === 'model' ? async () => searchResult('native') : undefined)
+    await expect(web.search({ query: 'external' }, undefined, { provider: 'external', model: 'model' }))
+      .resolves.toMatchObject({ content: 'native' })
+    disposeNative()
+    await expect(web.search({ query: 'external' }, undefined, { provider: 'external', model: 'model' }))
+      .resolves.toMatchObject({ content: 'external' })
+    dispose()
+    await expect(web.searchReady('external', 'model')).resolves.toBe(false)
+    await expect(web.search({ query: 'fallback' })).resolves.toMatchObject({ content: 'configured' })
+  })
+
+  it('keeps an explicitly configured provider ahead of anonymous search', async () => {
+    const { web } = await mountWeb({ searchProvider: 'configured' })
+    web.registerSearchProvider({
+      ...makeSearchProvider('configured', available, () => Promise.resolve(searchResult('configured'))),
+      ready: () => Promise.resolve(false),
+    })
+    const dispose = web.registerSearchOverride(async () => searchResult('anonymous'))
+    await expect(web.searchReady()).resolves.toBe(false)
+    await expect(web.search({ query: 'anonymous' })).resolves.toMatchObject({ content: 'configured' })
+    dispose()
+  })
+
   it('adopts model search for the exact model in the new session and keeps the configured provider for other models', async () => {
     const { web } = await mountWeb()
     web.registerSearchProvider({
