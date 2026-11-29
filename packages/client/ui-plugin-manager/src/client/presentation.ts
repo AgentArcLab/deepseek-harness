@@ -132,7 +132,11 @@ export function shortName(name: string): string {
   return unscoped.replace(/^dsh-(?:host-|client-)?/, '')
 }
 
-/** RouteMind joins the built-in group only when the desktop runtime carries it. */
+/**
+ * Whether a package is the RouteMind bundle supplied by the sealed Desktop runtime.
+ * @param pkg - package identity and resolution availability.
+ * @returns true for RouteMind resolved from the installation, not an ordinary profile or market package.
+ */
 export function isBuiltInRouteMind(pkg: Pick<PackageView, 'name' | 'availability'>): boolean {
   return pkg.name === 'routemind-studio' && pkg.availability === 'installation'
 }

@@ -11,11 +11,17 @@ class PanelDock extends DockController {
   }
 }
 
+/** Owns independent native docks and published layout snapshots for global right-sidebar panels. */
 export class SidebarRightPanelSurfaces {
   private readonly docks = new Map<MainPanelId, { dock: PanelDock; release: () => void }>()
+  /** Registered panel layouts, keyed by global panel id and removed when their dock is released. */
   readonly source = createSnapshotStore<ReadonlyMap<MainPanelId, LayoutState>>(new Map())
 
-  /** @param panelId - global panel key. @returns unregisters its dock. */
+  /**
+   * Create and publish a global panel's independent dock.
+   * @param panelId - global panel key.
+   * @returns a disposer that unsubscribes and removes only this registration's dock.
+   */
   register(panelId: MainPanelId): () => void {
     if (this.docks.has(panelId)) throw new Error(`sidebarRight: panel ${panelId} is already registered`)
     const dock = new PanelDock()
@@ -30,13 +36,23 @@ export class SidebarRightPanelSurfaces {
     }
   }
 
+  /**
+   * Return a global panel's live native dock.
+   * @param panelId - global panel key.
+   * @returns the registered dock controller.
+   */
   dock(panelId: MainPanelId): PanelDock {
     const entry = this.docks.get(panelId)
     if (entry === undefined) throw new Error(`sidebarRight: no registered dock for panel ${panelId}`)
     return entry.dock
   }
 
-  /** @param panelId - global panel key. @param kind - registered body key. @param title - localized tab title. */
+  /**
+   * Open registered content as the panel's active tab and expand its dock.
+   * @param panelId - global panel key.
+   * @param kind - registered body key.
+   * @param title - localized tab title.
+   */
   open(panelId: MainPanelId, kind: string, title: string): void {
     const dock = this.dock(panelId)
     dock.openContent({ kind, title, contentId: pageAddress(kind) })
@@ -44,6 +60,7 @@ export class SidebarRightPanelSurfaces {
     dock.setExpanded(true)
   }
 
+  /** Release every dock subscription and clear all published panel layouts. */
   dispose(): void {
     for (const entry of this.docks.values()) entry.release()
     this.docks.clear()

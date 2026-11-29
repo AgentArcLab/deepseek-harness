@@ -82,6 +82,7 @@ export interface ManagedItemDetailPresentation {
   readonly versions?: ManagedItemVersions | undefined
 }
 
+/** Host-verified release catalog and refresh state presented on a managed plugin's detail page. */
 export interface ManagedItemVersions {
   readonly title: string
   readonly subtitle?: string | undefined
@@ -99,6 +100,7 @@ export interface ManagedItemVersions {
   }[]
 }
 
+/** Owner props for a keyed `plugins.item.detail` contribution, using the native detail page's chrome. */
 export interface ManagedItemDetailProps {
   readonly renderDetail: (presentation: ManagedItemDetailPresentation) => ReactNode
 }

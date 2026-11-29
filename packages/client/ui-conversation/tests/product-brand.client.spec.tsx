@@ -3,8 +3,9 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import { Context } from '@deepseek-ai/cordis'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
+import type { HocRenderOpts, RenderOpts } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { en } from '../src/client/locales.ts'
-import { HeroShell, type HeroShellProps } from '../src/client/skeleton/EmptyHero.tsx'
+import { HeroShell } from '../src/client/skeleton/EmptyHero.tsx'
 
 const contexts: Context[] = []
 afterEach(async () => {
@@ -17,7 +18,11 @@ function mount() {
   const locale = new LocaleRuntime(ctx)
   locale.register('conversation', 'en', en)
   locale.setLocale('en')
-  const renderSlot = vi.fn<HeroShellProps['renderSlot']>((_key, _owner, options) => options?.fallback ?? null)
+  const renderSlot = vi.fn((_key: string, _owner: object, options?: RenderOpts | HocRenderOpts) => {
+    if (options === undefined) return null
+    if ('fallback' in options) return options.fallback ?? null
+    return 'children' in options ? options.children ?? null : null
+  })
   return render(<HeroShell t={locale.bind('conversation')} renderSlot={renderSlot} />)
 }
 
