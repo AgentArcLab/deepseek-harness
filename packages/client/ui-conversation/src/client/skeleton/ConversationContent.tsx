@@ -129,13 +129,13 @@ export function ConversationContent(props: ConversationContentProps) {
         label={chipTitle}
         menuOpen={pickerOpen}
         onClick={() => { setPickerOpen(open => !open) }}
-        onClear={clearWorkspace === undefined ? undefined : () => {
+        {...(clearWorkspace === undefined ? {} : { onClear: () => {
           setPickerOpen(false)
           setPendingWorkspaceId(null)
           void clearWorkspace(sessionId, moveDraft).catch(() => {
             setPendingWorkspaceId(current => current === null ? undefined : current)
           })
-        }}
+        } })}
         t={t}
       />
       {renderSlot('conversation.hero.workspace', {
