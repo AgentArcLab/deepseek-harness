@@ -324,6 +324,7 @@ export interface ISidebarRight {
 
 /** Cross-plugin right-Sidebar face (ctx.sidebarRight). */
 export class SidebarRightController implements ISidebarRight {
+  /** Global panel docks shared by native right-sidebar commands and surfaces. */
   readonly panelSurfaces = new SidebarRightPanelSurfaces()
 
   /** @inheritdoc ISidebarRight.registerPanelSurface */
