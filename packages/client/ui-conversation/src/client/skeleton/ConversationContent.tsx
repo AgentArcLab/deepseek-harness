@@ -149,7 +149,7 @@ export function ConversationContent(props: ConversationContentProps) {
         label={chipTitle}
         menuOpen={pickerOpen}
         onClick={toggleWorkspacePicker}
-        onClear={clearWorkspace === undefined ? undefined : handleClearWorkspace}
+        {...(clearWorkspace === undefined ? {} : { onClear: handleClearWorkspace })}
         t={t}
       />
       {renderSlot('conversation.hero.workspace', {
