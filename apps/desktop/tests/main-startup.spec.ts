@@ -276,6 +276,7 @@ const harness = await vi.hoisted(async () => {
     get hostStarted() { return hostStarted }, get navigated() { return navigated },
     get dialogShown() { return dialogShown }, get quitCompleted() { return quitCompleted },
     get policyBlocked() { return policyBlocked },
+    packageAppId: 'com.deepseek.dsh',
     packageChannel: undefined as string | undefined,
     get embeddedPolicy() { return embeddedPolicy },
     set embeddedPolicy(value: unknown) { embeddedPolicy = value },
@@ -311,6 +312,7 @@ const harness = await vi.hoisted(async () => {
       preparing = deferred(); prepared = deferred(); hostStarted = deferred()
       navigated = deferred(); dialogShown = deferred(); quitCompleted = deferred()
       policyBlocked = deferred()
+      harness.packageAppId = 'com.deepseek.dsh'
       harness.packageChannel = undefined
       embeddedPolicy = undefined
       fileDrag.install.mockReset()
@@ -364,7 +366,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   const original = await importOriginal<typeof import('node:fs/promises')>()
   return { ...original, readFile: vi.fn((path: Parameters<typeof original.readFile>[0], encoding?: 'utf8') => {
     if (path === join('desktop-test-app', 'package.json')) {
-      return Promise.resolve(JSON.stringify({ dshDesktopAppId: 'com.deepseek.dsh', dshMandatoryUpdatePolicy: harness.embeddedPolicy,
+      return Promise.resolve(JSON.stringify({ dshDesktopAppId: harness.packageAppId, dshMandatoryUpdatePolicy: harness.embeddedPolicy,
         dshDesktopUpdateChannel: harness.packageChannel }))
     }
     return encoding === undefined ? original.readFile(path) : original.readFile(path, encoding)
@@ -419,8 +421,9 @@ vi.mock('../src/update-coordinator.ts', () => ({ DesktopUpdateCoordinator: class
     harness.prepareUpdate = beforeRestart
     harness.publishUpdate = publish
   }
-  async switchChannel(channel: 'nightly' | 'stable' | 'develop', persist: () => Promise<void>) {
+  async switchChannel(channel: 'nightly' | 'stable' | 'develop', persist: () => Promise<void>, saveUnchanged: () => boolean = () => false) {
     harness.feedStateOnSwitch = this.feedState?.()
+    if (channel === this.selectedChannel && this.configurationFailure === undefined && !saveUnchanged()) return 'unchanged' as const
     await persist()
     this.selectedChannel = channel
     this.configurationFailure = undefined
@@ -570,6 +573,22 @@ describe('desktop main startup', () => {
       expect(await invoke(DESKTOP_IPC.updatesChannelGet, 'app')).toMatchObject({ channel, unlocked: false })
     },
   )
+
+  it('follows the Studio nightly package without granting an unlock until the user confirms', async () => {
+    harness.packageAppId = 'com.kingsoftcloud.agentkit-studio'
+    harness.packageChannel = 'nightly'
+    await readyForUpdate()
+    expect(await invoke(DESKTOP_IPC.updatesChannelGet, 'app')).toMatchObject({ channel: 'nightly', unlocked: false })
+    await expect(invoke(DESKTOP_IPC.updatesChannelSet, 'app', 'nightly')).rejects.toThrow('requires explicit confirmation')
+    expect(await invoke(DESKTOP_IPC.updatesChannelUnlock, 'app')).toMatchObject({
+      kind: 'applied', state: { channel: 'nightly', unlocked: true },
+    })
+    const path = join(harness.app.getPath('userData'), 'desktop', 'settings.json')
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toMatchObject({
+      version: '1', updates: { channel: 'nightly', channelUnlocked: true },
+    })
+    expect(await invoke(DESKTOP_IPC.updatesChannelUnlock, 'app')).toMatchObject({ kind: 'unchanged' })
+  })
 
   it('locks un-unlocked startup to stable, migrates legacy nightly, and persists unlocked UI switches', async () => {
     const directory = join(harness.app.getPath('userData'), 'desktop')

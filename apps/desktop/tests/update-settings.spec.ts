@@ -4,9 +4,10 @@ import { join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { readDesktopSettings } from '../src/settings.ts'
 import { DesktopUpdateSettings } from '../src/update-settings.ts'
+import { resolveDesktopDefaultUpdateChannel, type DesktopUpdateChannel } from '../src/update-channel.ts'
 import { DesktopSettingsFile, DesktopSettingsFileError } from '../src/settings-file.ts'
 
-async function fixture(defaultChannel?: 'stable' | 'develop') {
+async function fixture(defaultChannel?: DesktopUpdateChannel) {
   const root = await mkdtemp(join(tmpdir(), 'desktop-channel-'))
   onTestFinished(() => rm(root, { recursive: true, force: true }))
   await mkdir(join(root, 'desktop'))
@@ -17,6 +18,22 @@ it('forces stable with config version 0 for missing settings without recreating 
   const settings = await fixture()
   expect(await settings.load()).toEqual({ kind: 'ready', channel: 'stable', unlocked: false, configVersion: '0' })
   await expect(readFile(settings.path)).rejects.toMatchObject({ code: 'ENOENT' })
+})
+
+it.each(['nightly', 'stable', 'develop'] as const)('respects explicit choices over the Studio %s package', async (dshDesktopUpdateChannel) => {
+  const manifest = { dshDesktopAppId: 'com.kingsoftcloud.agentkit-studio', dshDesktopUpdateChannel }
+  const settings = await fixture(resolveDesktopDefaultUpdateChannel(manifest))
+  expect(await settings.load()).toEqual({ kind: 'ready', channel: dshDesktopUpdateChannel, unlocked: false, configVersion: '0' })
+  await writeFile(settings.path, JSON.stringify({ version: '1', updates: { allowTestAuthPopupWindow: true } }))
+  expect(await settings.load()).toMatchObject({ channel: dshDesktopUpdateChannel, unlocked: false })
+  for (const channel of ['stable', 'develop'] as const) {
+    await settings.save(channel, false)
+    expect(await settings.load()).toMatchObject({ channel, unlocked: false })
+  }
+  await settings.save('nightly', false)
+  expect(await settings.load()).toMatchObject({ channel: 'stable', unlocked: false })
+  await settings.save('nightly', true)
+  expect(await settings.load()).toMatchObject({ channel: 'nightly', unlocked: true })
 })
 
 it('uses the develop package default only while no channel is selected', async () => {

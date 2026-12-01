@@ -23,9 +23,9 @@ export class DesktopUpdateSettings {
 
   /**
    * @param userData - Electron userData, independent of Host and DSH_HOME.
-   * @param defaultChannel - Public channel used when the settings contain no selection.
+   * @param defaultChannel - Packaged channel used only when the settings contain no selection.
    */
-  constructor(userData: string, private readonly defaultChannel: 'stable' | 'develop' = 'stable') {
+  constructor(userData: string, private readonly defaultChannel: DesktopUpdateChannel = 'stable') {
     this.file = new DesktopSettingsFile(userData)
     this.path = this.file.path
   }
@@ -42,8 +42,10 @@ export class DesktopUpdateSettings {
     const unlocked = configVersion === DESKTOP_SETTINGS_VERSION
       && result.fields.channelUnlocked.kind === 'valid'
       && result.fields.channelUnlocked.value
-    const selected = result.fields.channel.kind === 'valid' ? result.fields.channel.value : this.defaultChannel
-    const channel: DesktopUpdateChannel = selected === 'nightly' && !unlocked ? 'stable' : selected
+    // A Studio nightly installer follows its feed before an explicit selection. This never unlocks
+    // nightly for a later switch, nor does it override a saved stable or develop preference.
+    const selected = result.fields.channel.kind === 'valid' ? result.fields.channel.value : undefined
+    const channel = selected === 'nightly' && !unlocked ? 'stable' : selected ?? this.defaultChannel
     return { kind: 'ready', channel, unlocked, configVersion }
   }
 
