@@ -16,7 +16,7 @@ import type { ToolStep } from './step.ts'
  */
 export interface ToolRegistry {
   /** Explicit support for trusted caller options in this selected root. */
-  readonly callerOptionsContract?: 'dsh.tool-batch-caller-options/v1'
+  readonly callerOptionsContract?: 'dsh.tool-batch-caller-options/v1' | undefined
   /**
    * Add one tool. A registry without scopes ignores the caller's scope.
    * @param tool - validated definition; duplicate names in the same place fail.

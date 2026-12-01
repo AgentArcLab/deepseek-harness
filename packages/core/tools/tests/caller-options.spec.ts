@@ -1,7 +1,8 @@
 import { Context } from '@deepseek-ai/cordis'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime, { type ToolCallerOptions } from '@deepseek-ai/dsh-tools'
+import ToolRuntime, { type ToolCallerOptions, type ToolExecutionToken } from '@deepseek-ai/dsh-tools'
+import { ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { Session, SessionId } from '@deepseek-ai/dsh-session'
@@ -71,9 +72,14 @@ describe('negotiated batch caller options', () => {
   })
   it('yields marked v2 control without body, guards, output schema or projections', async () => {
     const { ctx, counts, execute } = await fixture()
-    ctx.on('tools/pre-execute', async () => ({ kind:'defer',value:{ pending:true } }))
+    const pending = { pending: true }
+    ctx.on('tools/pre-execute', async () => ({ kind: 'defer', value: pending }))
     try {
-      expect(await execute(v2)).toMatchObject({ isError: false, value: null, preflightDeferred: v2.preflightDefer })
+      const result = await execute(v2)
+      expect(result).toMatchObject({ isError: false, value: pending, preflightDeferred: v2.preflightDefer,
+        content: [{ type: 'text', text: JSON.stringify(pending) }] })
+      expect(result.value).not.toBe(pending)
+      expect(Object.isFrozen(result.value)).toBe(true)
       expect(counts).toEqual({ body:0,guard:0,render:0,project:0,finalize:0 })
     } finally {await ctx.fiber.dispose()}
   })
@@ -82,6 +88,20 @@ describe('negotiated batch caller options', () => {
     ctx.on('tools/pre-execute', async () => ({ kind:'defer',value:{ pending:true } }))
     try {expect((await execute()).isError).toBe(true); expect(counts.body).toBe(0); expect(counts.guard).toBe(0)}
     finally {await ctx.fiber.dispose()}
+  })
+  it('keeps pending approval control out of nested execution results', async () => {
+    const { ctx, counts } = await fixture()
+    ctx.on('tools/pre-execute', async () => ({ kind: 'defer', value: { pending: true } }))
+    const pipeline = new ToolExecutionPipeline(ctx, { get: name => ctx.tools.get(name) })
+    try {
+      await expect(pipeline.prepare({
+        callId: ToolCallId('program-child'), name: 'owned', arguments: {},
+        signal: new AbortController().signal, parent: Symbol('program') as ToolExecutionToken,
+        ...v2,
+      })).resolves.toMatchObject({ kind: 'post-result', result: { isError: true,
+        error: { message: 'Tool preflight deferral was not negotiated' } } })
+      expect(counts.body).toBe(0)
+    } finally { await ctx.fiber.dispose() }
   })
   it('keeps the v1 output declaration without entering the body', async () => {
     const { ctx, counts, execute } = await fixture()

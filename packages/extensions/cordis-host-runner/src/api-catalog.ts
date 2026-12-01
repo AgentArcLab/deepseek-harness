@@ -5352,6 +5352,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['Error when the calling scope already has a live root.', 'ToolCompositionError when the root\'s own entries conflict with the registrations, or when the root reads `ctx.tools`.', 'the error a `tools/change` observer throws for the selection.'],
       },
       {
+        signature: 'callerOptionsContractFor(scope?: ScopeKey): ToolRegistry[\'callerOptionsContract\']',
+        description: 'Read the caller-options protocol of the root that would execute a batch.',
+        parameters: [{ name: 'scope', description: 'Agent or preset scope; omitted reads only the unscoped root.' }],
+        returns: 'the advertised protocol, or undefined if the selected root is absent or does not support it.',
+      },
+      {
         signature: 'async execute(input: ToolBatchInput): Promise<ToolBatchResult>',
         description: 'Execute a complete batch of calls to the entries of the root the Agent selects, or the unscoped context\'s root for a standalone call. Each call runs the entry the root resolves for the Agent; with a model step, only the exact entry the step declared, and any other call fails as `UNKNOWN_TOOL`. A call naming a tool the Agent can reach only from the root\'s entries, such as a program binding, fails as `UNKNOWN_TOOL` before `tools/pre-execute`, approval, guards, and execution wrappers, and its message names the entries the Agent can call directly. An accepted batch settles through the root it started with even if that root unloads. With log, root call/result events are committed to the Agent\'s Session; without log, they are omitted. One outcome is returned per input call in input order, including skipped calls on abort, and the batch never settles while started work is still running. Internal failures reject with ToolBatchExecutionError after draining, preserving committed outcomes and context; callers must stop dependent work and repair missing log results.',
         parameters: [{ name: 'input', description: 'original calls, cancellation, optional concurrency override, Agent, model step, and logging step.' }],
@@ -12498,7 +12504,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ToolRegistry',
-    declaration: 'export interface ToolRegistry {\n    readonly callerOptionsContract?: \'dsh.tool-batch-caller-options/v1\';\n    register(tool: ToolDefinition): () => void;\n    include(registry: Pick<ToolRegistry, \'get\' | \'getAll\'>): () => void;\n    get(name: string, scope?: ScopeKey): ToolDefinition | undefined;\n    getAll(scope?: ScopeKey): readonly ToolDefinition[];\n}',
+    declaration: 'export interface ToolRegistry {\n    readonly callerOptionsContract?: \'dsh.tool-batch-caller-options/v1\' | undefined;\n    register(tool: ToolDefinition): () => void;\n    include(registry: Pick<ToolRegistry, \'get\' | \'getAll\'>): () => void;\n    get(name: string, scope?: ScopeKey): ToolDefinition | undefined;\n    getAll(scope?: ScopeKey): readonly ToolDefinition[];\n}',
   },
   {
     name: 'ToolRemovalBlock',
@@ -12534,7 +12540,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ToolsService',
-    declaration: 'export class ToolsService extends Service implements ToolRegistry {\n    static inject;\n    static Config;\n    constructor(ctx: Context);\n    register(tool: ToolDefinition): () => void;\n    include(registry: Pick<ToolRegistry, \'get\' | \'getAll\'>): () => void;\n    restrict(filter: ToolRestriction): () => void;\n    get(name: string, scope?: ScopeKey): ToolDefinition | undefined;\n    getAll(scope?: ScopeKey): readonly ToolDefinition[];\n    setRoot(registry: ToolRegistry): () => void;\n    async execute(input: ToolBatchInput): Promise<ToolBatchResult>;\n    guard(guard: ToolGuard): () => void;\n    dispatchGuard(guard: ToolGuard): () => void;\n    checkDispatchGuards(exec: ToolExecution): ToolGuardDenial | undefined;\n    checkGuards(exec: ToolExecution): ToolGuardDenial | undefined;\n}',
+    declaration: 'export class ToolsService extends Service implements ToolRegistry {\n    static inject;\n    static Config;\n    constructor(ctx: Context);\n    register(tool: ToolDefinition): () => void;\n    include(registry: Pick<ToolRegistry, \'get\' | \'getAll\'>): () => void;\n    restrict(filter: ToolRestriction): () => void;\n    get(name: string, scope?: ScopeKey): ToolDefinition | undefined;\n    getAll(scope?: ScopeKey): readonly ToolDefinition[];\n    setRoot(registry: ToolRegistry): () => void;\n    callerOptionsContractFor(scope?: ScopeKey): ToolRegistry[\'callerOptionsContract\'];\n    get callerOptionsContract(): ToolRegistry[\'callerOptionsContract\'];\n    get argumentEncodings(): readonly NonNullable<ToolCallerOptions[\'argumentEncoding\']>[];\n    get resultRetentions(): readonly NonNullable<ToolCallerOptions[\'resultRetention\']>[];\n    get preflightDeferContract(): \'dsh.tool-preflight-defer/v1\' | undefined;\n    get preflightDeferContracts(): readonly NonNullable<ToolCallerOptions[\'preflightDefer\']>[];\n    async execute(input: ToolBatchInput): Promise<ToolBatchResult>;\n    guard(guard: ToolGuard): () => void;\n    dispatchGuard(guard: ToolGuard): () => void;\n    checkDispatchGuards(exec: ToolExecution): ToolGuardDenial | undefined;\n    checkGuards(exec: ToolExecution): ToolGuardDenial | undefined;\n}',
   },
   {
     name: 'ToolStep',

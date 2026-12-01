@@ -301,7 +301,7 @@ export class ToolExecutionPipeline {
       if (decision.kind === 'defer') {
         if (this.callerCancelled(exec)) return { kind: 'post-result', exec, result: toolAbortedBeforeDispatchResult() }
         const definition = this.capturedDefinition(exec)
-        if (exec.preflightDefer === undefined) {
+        if (exec.preflightDefer === undefined || exec.parent !== undefined) {
           return { kind: 'post-result', exec, result: toolErrorResult(new Error('Tool preflight deferral was not negotiated')) }
         }
         this.preflightDefers.add(exec)
@@ -310,8 +310,7 @@ export class ToolExecutionPipeline {
           this.contentFinalizers.delete(exec)
           const control = deepFreeze(snapshotToolValue(exec.name, decision.value))
           return { kind: 'post-result', exec, result: this.markCanonical(exec, {
-            // v2 is control only: it never becomes a pending value in PTC guest code.
-            isError: false, value: null, preflightDeferred: 'dsh.tool-preflight-defer/v2',
+            isError: false, value: control, preflightDeferred: 'dsh.tool-preflight-defer/v2',
             content: [{ type: 'text', text: JSON.stringify(control) }],
           }) }
         }

@@ -176,7 +176,7 @@ export interface ToolCallerOptions {
   readonly argumentEncoding?: 'dsh.raw-json-number/v1'
   /** The caller retains full results after all authorization and post-policy. */
   readonly resultRetention?: 'caller/v1'
-  /** Permit a policy to yield without entering guards, wrappers, or the body. */
+  /** Permit a policy to yield on a root call without entering guards, wrappers, or the body. */
   readonly preflightDefer?: 'dsh.tool-preflight-defer/v1' | 'dsh.tool-preflight-defer/v2'
 }
 
@@ -360,7 +360,7 @@ export class ToolOutputError extends HarnessError {
 /** Successful canonical tool execution, including its Native/model projection. */
 export interface ToolExecutionSuccess {
   readonly isError: false
-  /** Execution-local canonical value; deliberately omitted from durable events. */
+  /** Execution-local canonical value, or preflight control data when marked; omitted from durable events. */
   readonly value: JsonValue
   /** Negotiated pre-dispatch control data; not a tool execution result. */
   readonly preflightDeferred?: 'dsh.tool-preflight-defer/v2'

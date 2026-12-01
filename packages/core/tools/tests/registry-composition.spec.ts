@@ -124,6 +124,33 @@ describe('root registries', () => {
     expect(names(ToolStep.capture(ctx.tools, agent).declarations)).toEqual(['read'])
   })
 
+  it('advertises options for the same root that admits each batch', async () => {
+    const ctx = await mount()
+    const preset = await presetScope(ctx)
+    const { agent } = await agentScope(ctx, 'scoped', preset.key)
+    const protocol = 'dsh.tool-batch-caller-options/v1'
+    const callerOptions = { preflightDefer: 'dsh.tool-preflight-defer/v2' } as const
+    const input = { calls: [], signal, agent, callerOptions }
+    expect(ctx.tools.callerOptionsContract).toBe(protocol)
+    expect(ctx.tools.argumentEncodings).toEqual(['dsh.raw-json-number/v1'])
+    expect(ctx.tools.resultRetentions).toEqual(['caller/v1'])
+    expect(ctx.tools.preflightDeferContract).toBe('dsh.tool-preflight-defer/v1')
+    expect(ctx.tools.preflightDeferContracts).toEqual(['dsh.tool-preflight-defer/v1', 'dsh.tool-preflight-defer/v2'])
+    expect(ctx.tools.callerOptionsContractFor(agent)).toBe(protocol)
+    const dispose = preset.scope.ctx.tools.setRoot({
+      register: () => () => {}, include: () => () => {}, get: () => undefined, getAll: () => [],
+    })
+    expect(ctx.tools.callerOptionsContract).toBe(protocol)
+    expect(ctx.tools.callerOptionsContractFor(agent)).toBeUndefined()
+    await expect(ctx.tools.execute(input)).rejects.toThrow('does not support caller options')
+    dispose()
+    expect(ctx.tools.callerOptionsContractFor(agent)).toBeUndefined()
+    await expect(ctx.tools.execute(input)).rejects.toBeInstanceOf(ToolRegistryUnavailableError)
+    preset.scope.ctx.tools.setRoot(new NativeToolRegistry())
+    expect(ctx.tools.callerOptionsContractFor(agent)).toBe(protocol)
+    await expect(ctx.tools.execute(input)).resolves.toMatchObject({ results: [] })
+  })
+
   it('checks conflicts only for tools registered through ctx.tools', async () => {
     const ctx = await mount({ root: false })
     const root = new NativeToolRegistry()

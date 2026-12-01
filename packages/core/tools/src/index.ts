@@ -10,7 +10,7 @@ import type { ToolRegistry, ToolBatchInput, ToolBatchResult } from './registry.t
 import './events.ts'
 import { projectToolSchema } from './schema.ts'
 import { RUN_CODE_NAME, ToolCompositionError, ToolNotFoundError } from './contracts.ts'
-import type { ToolDefinition, ToolGuidance, ToolRestriction, ToolExecution, ToolGuard, ToolGuardDenial } from './contracts.ts'
+import type { ToolCallerOptions, ToolDefinition, ToolGuidance, ToolRestriction, ToolExecution, ToolGuard, ToolGuardDenial } from './contracts.ts'
 import { assertToolDefinition, collectToolCandidates, findToolCandidate, listToolCandidates, mergeToolCandidate, resolveToolCandidate, resolveToolList } from './entries.ts'
 import type { ToolCandidate, ToolSource } from './entries.ts'
 import type { ToolStep } from './step.ts'
@@ -475,13 +475,50 @@ export class ToolsService extends Service implements ToolRegistry {
   /**
    * Resolve the nearest root selected along the scope chain, ending with the unscoped selection.
    * @param scope - Agent or preset scope; omitted reads only the unscoped selection.
-   * @returns the selected root; throws when it is missing or unloaded.
+   * @returns the selected root, or undefined when it is missing or unloaded.
    */
-  private selectRoot(scope?: ScopeKey): ToolRegistry {
+  private selectedRoot(scope?: ScopeKey): ToolRegistry | undefined {
     const record = [...scopeChainOf(scope), this.unscoped].map(key => this.roots.get(key)).find(found => found !== undefined)
-    const registry = record?.registry
+    return record?.registry
+  }
+
+  /** Return the root selected for a lookup or batch, which requires a live root. */
+  private selectRoot(scope?: ScopeKey): ToolRegistry {
+    const registry = this.selectedRoot(scope)
     if (registry === undefined) throw new ToolRegistryUnavailableError()
     return registry
+  }
+
+  /**
+   * Read the caller-options protocol of the root that would execute a batch.
+   * @param scope - Agent or preset scope; omitted reads only the unscoped root.
+   * @returns the advertised protocol, or undefined if the selected root is absent or does not support it.
+   */
+  callerOptionsContractFor(scope?: ScopeKey): ToolRegistry['callerOptionsContract'] {
+    return this.callRoot(() => this.selectedRoot(scope)?.callerOptionsContract)
+  }
+
+  /** Caller-options protocol advertised by the unscoped root. */
+  get callerOptionsContract(): ToolRegistry['callerOptionsContract'] { return this.callerOptionsContractFor() }
+
+  /** Argument encodings accepted by the unscoped root. */
+  get argumentEncodings(): readonly NonNullable<ToolCallerOptions['argumentEncoding']>[] {
+    return this.callerOptionsContract ? ['dsh.raw-json-number/v1'] : []
+  }
+
+  /** Result-retention options accepted by the unscoped root. */
+  get resultRetentions(): readonly NonNullable<ToolCallerOptions['resultRetention']>[] {
+    return this.callerOptionsContract ? ['caller/v1'] : []
+  }
+
+  /** Legacy preflight protocol accepted by the unscoped root. */
+  get preflightDeferContract(): 'dsh.tool-preflight-defer/v1' | undefined {
+    return this.callerOptionsContract ? 'dsh.tool-preflight-defer/v1' : undefined
+  }
+
+  /** Preflight protocols accepted by the unscoped root. */
+  get preflightDeferContracts(): readonly NonNullable<ToolCallerOptions['preflightDefer']>[] {
+    return this.callerOptionsContract ? ['dsh.tool-preflight-defer/v1', 'dsh.tool-preflight-defer/v2'] : []
   }
 
   /**
@@ -506,7 +543,7 @@ export class ToolsService extends Service implements ToolRegistry {
    */
   async execute(input: ToolBatchInput): Promise<ToolBatchResult> {
     const root = this.selectRoot(input.agent)
-    if (input.callerOptions !== undefined && root.callerOptionsContract !== 'dsh.tool-batch-caller-options/v1') {
+    if (input.callerOptions !== undefined && this.callRoot(() => root.callerOptionsContract) !== 'dsh.tool-batch-caller-options/v1') {
       throw new TypeError('The selected tool registry does not support caller options')
     }
     const pipeline = new ToolExecutionPipeline(this.ctx, {
