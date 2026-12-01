@@ -338,15 +338,17 @@ export class ReactLoopAgent implements Agent {
       // An owned open turn remains available for explicit recovery. It never
       // falls through to the ordinary driver or wakes queued follow-ups.
       if (ownerRecorded) return this.throwError(error)
-      // If the turn opened without an owner, preserve its failed unowned ending
-      // for diagnosis, but still park all queued work rather than downgrading it.
+      // An unowned failure releases queued work only after its ending is durable.
       if (opened) {
         const cause = abortedCancelCause(phase.abort.signal)
         const reason: TurnEndReason = cause
           ? { kind: 'aborted', reason: cause }
           : { kind: 'error', error: error instanceof LlmError ? error.failure : { message: errorChain(error), code: 'UNKNOWN' } }
-        try { this.session.append('turn/end', { turn, reason }) }
-        catch (closeError) {
+        try {
+          this.session.append('turn/end', { turn, reason })
+          await this.loopCtx.sessions.flush(this.session)
+          settled = true
+        } catch (closeError) {
           return this.throwError(new AggregateError([error, closeError], 'External turn could not record its failure'))
         }
       }
