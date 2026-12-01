@@ -272,6 +272,38 @@ it('queued human input stays parked after a failed owner and runs only after rec
   expect(agent.session.snapshotEvents().filter(e => e.type === 'turn/end').map(e => e.data.turn)).toEqual([1, 2])
 })
 
+it('wakes a queued follow-up after failed unowned admission closes durably', async () => {
+  const { ctx } = await harness()
+  const { agent } = await ctx.agents.create({ sessionId: SessionId('idle-queued-unowned'), agentOptions: { provider: 'mock', model: 'mock' } })
+  const admission = Promise.withResolvers<ExternalTurnOwnership>()
+  const closing = Promise.withResolvers<undefined>()
+  const durablyClosed = Promise.withResolvers<undefined>()
+  const flush = ctx.sessions.flush.bind(ctx.sessions)
+  vi.spyOn(ctx.sessions, 'flush').mockImplementationOnce(async (session) => {
+    closing.resolve(undefined)
+    await durablyClosed.promise
+    return flush(session)
+  })
+  const execute = vi.fn(runExecute(agent))
+  const ending = agent.externalTurns!.start!(() => admission.promise, execute)
+  const rejected = expect(ending).rejects.toThrow('admission refused')
+  send(agent, 'queued during admission')
+  admission.reject(Error('admission refused'))
+  try {
+    await closing.promise
+    expect(agent.status).toBe('running')
+    expect(agent.inbox.nextTurn).toHaveLength(1)
+    expect(agent.session.snapshotEvents().filter(e => e.type === 'turn/start').map(e => e.data.turn)).toEqual([1])
+  } finally { durablyClosed.resolve(undefined) }
+  await rejected
+  await agent.whenIdle()
+  expect(execute).not.toHaveBeenCalled()
+  expect(agent.externalTurns!.pending()).toBeNull()
+  expect(agent.inbox.nextTurn).toHaveLength(0)
+  expect(agent.session.snapshotEvents().filter(e => e.type === 'turn/end').map(e => [e.data.turn, e.data.reason.kind]))
+    .toEqual([[1, 'error'], [2, 'completed']])
+})
+
 it('a retained prepareInput rejects after the turn settles', async () => {
   const { ctx } = await harness()
   const { agent } = await ctx.agents.create({ sessionId: SessionId('idle-retained-prepare'), agentOptions: { provider: 'mock', model: 'mock' } })
