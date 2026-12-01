@@ -70,6 +70,7 @@ const harness = await vi.hoisted(async () => {
   let quitCompleted = deferred()
   let policyBlocked = deferred()
   let embeddedPolicy: unknown
+  let updateProduct: { dshDesktopAppId: string; dshDesktopUpdateChannel?: 'nightly' | 'stable' } = { dshDesktopAppId: 'com.deepseek.dsh' }
   let closeWindowsOnQuit = false
   let updateState: DesktopUpdateState = { phase: 'idle' }
   let platformDisposeDeferred: ReturnType<typeof deferred> | undefined
@@ -278,6 +279,8 @@ const harness = await vi.hoisted(async () => {
     get policyBlocked() { return policyBlocked },
     get embeddedPolicy() { return embeddedPolicy },
     set embeddedPolicy(value: unknown) { embeddedPolicy = value },
+    get updateProduct() { return updateProduct },
+    set updateProduct(value: typeof updateProduct) { updateProduct = value },
     nextNavigation() { navigated = deferred(); return navigated.promise },
     nextHostStart() { hostStarted = deferred(); return hostStarted.promise },
     deferPlatformDispose() { platformDisposeDeferred = deferred(); return platformDisposeDeferred },
@@ -311,6 +314,7 @@ const harness = await vi.hoisted(async () => {
       navigated = deferred(); dialogShown = deferred(); quitCompleted = deferred()
       policyBlocked = deferred()
       embeddedPolicy = undefined
+      updateProduct = { dshDesktopAppId: 'com.deepseek.dsh' }
       fileDrag.install.mockReset()
       fileDrag.dispose.mockReset().mockResolvedValue(undefined)
       platformDisposeDeferred = undefined
@@ -362,7 +366,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   const original = await importOriginal<typeof import('node:fs/promises')>()
   return { ...original, readFile: vi.fn((path: Parameters<typeof original.readFile>[0], encoding?: 'utf8') => {
     if (path === join('desktop-test-app', 'package.json')) {
-      return Promise.resolve(JSON.stringify({ dshDesktopAppId: 'com.deepseek.dsh', dshMandatoryUpdatePolicy: harness.embeddedPolicy }))
+      return Promise.resolve(JSON.stringify({ ...harness.updateProduct, dshMandatoryUpdatePolicy: harness.embeddedPolicy }))
     }
     return encoding === undefined ? original.readFile(path) : original.readFile(path, encoding)
   }) }
@@ -416,8 +420,9 @@ vi.mock('../src/update-coordinator.ts', () => ({ DesktopUpdateCoordinator: class
     harness.prepareUpdate = beforeRestart
     harness.publishUpdate = publish
   }
-  async switchChannel(channel: 'nightly' | 'stable', persist: () => Promise<void>) {
+  async switchChannel(channel: 'nightly' | 'stable', persist: () => Promise<void>, saveUnchanged: () => boolean = () => false) {
     harness.feedStateOnSwitch = this.feedState?.()
+    if (channel === this.selectedChannel && this.configurationFailure === undefined && !saveUnchanged()) return 'unchanged' as const
     await persist()
     this.selectedChannel = channel
     this.configurationFailure = undefined
@@ -547,6 +552,24 @@ describe('desktop main startup', () => {
         ? join('desktop-test-resources', 'runtime', 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')
         : 'test-pnpm',
       nodeBin: packaged ? join('desktop-test-resources', 'runtime', 'bin') : join('desktop-test-app', 'scripts', 'node-bin'),
+    })
+  })
+
+  it('keeps the Studio release channel during migration and persists an explicit choice of that same channel', async () => {
+    harness.updateProduct = { dshDesktopAppId: 'com.kingsoftcloud.agentkit-studio', dshDesktopUpdateChannel: 'nightly' }
+    const directory = join(harness.app.getPath('userData'), 'desktop')
+    mkdirSync(directory, { recursive: true })
+    const path = join(directory, 'settings.json')
+    writeFileSync(path, JSON.stringify({ updates: { allowTestAuthPopupWindow: true, channel: 'nightly' } }))
+    await readyForUpdate()
+    expect(await invoke(DESKTOP_IPC.updatesChannelGet, 'app')).toEqual({ channel: 'nightly', unlocked: false, changing: false })
+    expect(await invoke(DESKTOP_IPC.updatesChannelSet, 'app', 'nightly')).toEqual({
+      kind: 'applied',
+      state: { channel: 'nightly', unlocked: true, changing: false },
+    })
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({
+      version: '1',
+      updates: { allowTestAuthPopupWindow: true, channel: 'nightly', channelUnlocked: true },
     })
   })
 

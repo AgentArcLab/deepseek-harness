@@ -5,18 +5,30 @@ import { expect, it, onTestFinished, vi } from 'vitest'
 import { readDesktopSettings } from '../src/settings.ts'
 import { DesktopUpdateSettings } from '../src/update-settings.ts'
 import { DesktopSettingsFile, DesktopSettingsFileError } from '../src/settings-file.ts'
+import { resolveDesktopDefaultUpdateChannel, type DesktopUpdateChannel } from '../src/update-channel.ts'
 
-async function fixture() {
+async function fixture(defaultChannel?: DesktopUpdateChannel) {
   const root = await mkdtemp(join(tmpdir(), 'desktop-channel-'))
   onTestFinished(() => rm(root, { recursive: true, force: true }))
   await mkdir(join(root, 'desktop'))
-  return new DesktopUpdateSettings(root)
+  return new DesktopUpdateSettings(root, defaultChannel)
 }
 
 it('forces stable with config version 0 for missing settings without recreating the document', async () => {
   const settings = await fixture()
   expect(await settings.load()).toEqual({ kind: 'ready', channel: 'stable', unlocked: false, configVersion: '0' })
   await expect(readFile(settings.path)).rejects.toMatchObject({ code: 'ENOENT' })
+})
+
+it.each(['nightly', 'stable'] as const)('uses the Studio installer channel %s until the user saves a choice', async (dshDesktopUpdateChannel) => {
+  const manifest = { dshDesktopAppId: 'com.kingsoftcloud.agentkit-studio', dshDesktopUpdateChannel }
+  const settings = await fixture(resolveDesktopDefaultUpdateChannel(manifest))
+  expect(await settings.load()).toEqual({ kind: 'ready', channel: dshDesktopUpdateChannel, unlocked: false, configVersion: '0' })
+  await writeFile(settings.path, JSON.stringify({ version: '1', updates: { channel: 'stable' } }))
+  expect(await settings.load()).toEqual({ kind: 'ready', channel: dshDesktopUpdateChannel, unlocked: false, configVersion: '1' })
+  await settings.save('stable')
+  expect(await settings.load()).toEqual({ kind: 'ready', channel: 'stable', unlocked: true, configVersion: '1' })
+  expect(resolveDesktopDefaultUpdateChannel({ ...manifest, dshDesktopAppId: 'com.deepseek.dsh' })).toBe('stable')
 })
 
 it('locks effective channel to stable until unlocked and keeps unlocked true when switching back to stable', async () => {

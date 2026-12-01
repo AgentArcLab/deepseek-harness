@@ -137,11 +137,13 @@ export class DesktopUpdateCoordinator {
    * suspends updates until another explicit switch successfully retires the target.
    * @param channel - Validated UI choice.
    * @param persist - Atomic settings save; rejects before a choice is applied on failure.
-   * @returns Whether the selection changed; healthy repeated choices preserve the current operation.
+   * @param saveUnchanged - Whether an unchanged initial channel still needs to be saved as an explicit choice.
+   * @returns Whether a choice was saved or changed; healthy repeated choices preserve the current operation.
    */
   switchChannel(
     channel: DesktopUpdateChannel,
     persist: () => Promise<void>,
+    saveUnchanged: () => boolean = () => false,
   ): Promise<'applied' | 'unchanged'> {
     this.assertLive()
     if (this.installOperation !== undefined || this.current.phase === 'installing' || this.release.kind === 'handed-off') {
@@ -150,7 +152,11 @@ export class DesktopUpdateCoordinator {
     this.switching++
     const operation = this.switchTail.then(async () => {
       this.assertLive()
-      if (channel === this.channel && this.configurationError === undefined) return 'unchanged' as const
+      if (channel === this.channel && this.configurationError === undefined) {
+        if (!saveUnchanged()) return 'unchanged' as const
+        await persist()
+        return 'applied' as const
+      }
       await persist()
       this.generation++
       this.cancellation?.cancel()

@@ -460,6 +460,19 @@ it.each(['idle', 'downloading', 'ready'] as const)('preserves %s when the curren
   }
 })
 
+it('saves the explicit choice of the current default without replacing its checked release', async () => {
+  const f = fixture()
+  await f.coordinator.check()
+  const state = f.coordinator.state
+  const revision = f.coordinator.revision
+  const save = vi.fn(async () => {})
+  expect(await f.coordinator.switchChannel('nightly', save, () => true)).toBe('applied')
+  expect(save).toHaveBeenCalledOnce()
+  expect(f.coordinator.state).toBe(state)
+  expect(f.coordinator.revision).toBe(revision)
+  expect(f.checkForUpdates).toHaveBeenCalledOnce()
+})
+
 it.each([
   ['ENOSPC', 'space'], ['EACCES', 'permission'], ['EPERM', 'permission'], ['EROFS', 'permission'], ['EBUSY', 'busy'],
 ] as const)('reports the current %s download failure without attributing it to cleanup', async (code, kind) => {

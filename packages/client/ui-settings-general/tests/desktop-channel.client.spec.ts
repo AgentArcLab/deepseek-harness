@@ -122,18 +122,18 @@ it('does not let a late initial read overwrite an accepted selection', async () 
 })
 
 
-it('skips redundant healthy submits and unlocks from locked stable to nightly', async () => {
+it.each(['stable', 'nightly'] as const)('skips redundant healthy submits and unlocks from locked %s to nightly', async (channel) => {
   const f = fixture()
-  const lockedStable: DesktopChannelState = { ...stable, unlocked: false }
-  f.get.resolve(lockedStable)
+  f.get.resolve({ channel, unlocked: false, changing: false })
   await f.get.promise
-  await f.source.select('stable')
+  await f.source.select(channel)
   expect(f.select).not.toHaveBeenCalled()
-  const unlocking = f.source.select('nightly')
+  const unlocking = f.source.select('nightly', true)
   expect(f.select).toHaveBeenCalledExactlyOnceWith('nightly')
   f.set.resolve({ kind: 'applied', state: nightly })
   await unlocking
   await f.source.select('nightly')
+  await f.source.select('nightly', true)
   expect(f.select).toHaveBeenCalledOnce()
   expect(f.source.store.getSnapshot().state).toEqual(nightly)
   f.source.dispose()

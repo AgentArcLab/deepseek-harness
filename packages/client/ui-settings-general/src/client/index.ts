@@ -113,7 +113,7 @@ export function apply(ctx: ClientContext): void {
       const desktopChannel = channel
       return {
         hooks: { channel: desktopChannel?.store ?? inactiveChannel },
-        ...(desktopChannel === undefined ? {} : { unlock: () => desktopChannel.select('nightly') }),
+        ...(desktopChannel === undefined ? {} : { unlock: () => desktopChannel.select('nightly', true) }),
       }
     },
   }, CurrentVersionRow))

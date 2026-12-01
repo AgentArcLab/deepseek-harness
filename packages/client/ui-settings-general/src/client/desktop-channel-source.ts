@@ -46,12 +46,13 @@ export class DesktopChannelSource {
   /**
    * Show a pending choice until the shell reports its actual selection.
    * @param channel - Selected feed.
+   * @param unlock - Save the current channel when confirming the first explicit choice.
    * @returns After the shell reports the result.
    */
-  async select(channel: DesktopUpdateChannel): Promise<void> {
+  async select(channel: DesktopUpdateChannel, unlock = false): Promise<void> {
     if (!this.isLive() || this.store.getSnapshot().pending !== undefined) return
     const state = this.store.getSnapshot().state
-    if (state?.channel === channel && state.error === undefined && !state.changing) return
+    if (state?.channel === channel && state.error === undefined && !state.changing && (!unlock || state.unlocked)) return
     const revision = this.revision
     const { notice: _notice, ...previous } = this.store.getSnapshot()
     this.store.set({ ...previous, pending: channel })
