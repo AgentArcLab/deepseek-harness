@@ -267,7 +267,7 @@ A `ToolRegistry` is a set of directly callable entries. Including a registry rea
  */
 interface ToolRegistry {
   /** Explicit support for trusted caller options in this selected root. */
-  readonly callerOptionsContract?: 'dsh.tool-batch-caller-options/v1'
+  readonly callerOptionsContract?: 'dsh.tool-batch-caller-options/v1' | undefined
   /**
    * Add one tool. A registry without scopes ignores the caller's scope.
    * @param tool - validated definition; duplicate names in the same place fail.
@@ -394,7 +394,7 @@ interface ToolCallerOptions {
   readonly argumentEncoding?: 'dsh.raw-json-number/v1'
   /** The caller retains full results after all authorization and post-policy. */
   readonly resultRetention?: 'caller/v1'
-  /** Permit a policy to yield without entering guards, wrappers, or the body. */
+  /** Permit a policy to yield on a root call without entering guards, wrappers, or the body. */
   readonly preflightDefer?: 'dsh.tool-preflight-defer/v1' | 'dsh.tool-preflight-defer/v2'
 }
 ```
@@ -588,7 +588,7 @@ interface ToolFailure {
 /** Successful canonical tool execution, including its Native/model projection. */
 interface ToolExecutionSuccess {
   readonly isError: false
-  /** Execution-local canonical value; deliberately omitted from durable events. */
+  /** Execution-local canonical value, or preflight control data when marked; omitted from durable events. */
   readonly value: JsonValue
   /** Negotiated pre-dispatch control data; not a tool execution result. */
   readonly preflightDeferred?: 'dsh.tool-preflight-defer/v2'
@@ -956,6 +956,13 @@ setRoot(registry: ToolRegistry): () => void
  * @throws ToolCompositionError when the registry reads `ctx.tools` or offers conflicting entries for the calling scope's root.
  */
 setHosts(registry: ToolRegistry): () => void
+
+/**
+ * Read the caller-options protocol of the root that would execute a batch.
+ * @param scope - Agent or preset scope; omitted reads only the unscoped root.
+ * @returns the advertised protocol, or undefined if the selected root is absent or does not support it.
+ */
+callerOptionsContractFor(scope?: ScopeKey): ToolRegistry['callerOptionsContract']
 
 /**
  * Execute a complete batch of calls to the entries of the root the Agent

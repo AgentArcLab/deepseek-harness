@@ -381,17 +381,40 @@ describe.each(PTC_MODES)('the durable dispatch-log arm ($mode)', (mode) => {
     expect(spill.saves).toHaveLength(0)
   })
 
-  it('keeps negotiated v2 preflight control out of PTC guest execution', async () => {
+  it('returns negotiated v2 preflight control only to the caller, without PTC execution or spill', async () => {
+    const pending = { pending: 'control-only', detail: 'x'.repeat(2_000) }
+    const dispatched = vi.fn()
     const { result, events, spill } = await runCodeWith(
-      'inspect((await tools.small_read({})).pending)', 200, [],
+      'await tools.small_read({})', 200, [],
       { preflightDefer: 'dsh.tool-preflight-defer/v2' },
-      (ctx) => { ctx.on('tools/pre-execute', async exec => exec.name === 'run_code'
-        ? { kind: 'defer', value: { pending: 'control-only' } }
-        : { kind: 'allow' }) },
+      (ctx) => {
+        ctx.on('tools/pre-execute', async exec => exec.name === 'run_code'
+          ? { kind: 'defer', value: pending }
+          : { kind: 'allow' })
+        ctx.on('tools/execute', async (_exec, next) => { dispatched(); return next() })
+      },
     )
     expect(result).toMatchObject({
-      isError: false, value: null, preflightDeferred: 'dsh.tool-preflight-defer/v2',
+      isError: false, value: pending, preflightDeferred: 'dsh.tool-preflight-defer/v2',
     })
+    expect(result.value).not.toBe(pending)
+    expect(dispatched).not.toHaveBeenCalled()
+    expect(events.filter(event => event.type.startsWith('tool/ptc-dispatch'))).toEqual([])
+    expect(spill.saves).toHaveLength(0)
+    expect(result.content).toEqual([{ type: 'text', text: JSON.stringify(pending) }])
+  })
+
+  it('preserves a post-policy refusal of pending v2 preflight control', async () => {
+    const { result, events, spill } = await runCodeWith(
+      'await tools.small_read({})', 200, [],
+      { preflightDefer: 'dsh.tool-preflight-defer/v2' },
+      (ctx) => {
+        ctx.on('tools/pre-execute', async () => ({ kind: 'defer', value: { pending: true } }))
+        ctx.on('tools/post-execute', async () => ({ kind: 'block', feedback: [{ type: 'text', text: 'denied' }] }))
+      },
+    )
+    expect(result).toMatchObject({ isError: true, preflightRejected: 'dsh.tool-preflight-defer/v2' })
+    expect(textOf(result.content)).toBe('denied')
     expect(events.filter(event => event.type.startsWith('tool/ptc-dispatch'))).toEqual([])
     expect(spill.saves).toHaveLength(0)
   })

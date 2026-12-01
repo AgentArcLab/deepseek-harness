@@ -10,7 +10,7 @@ import type { ToolRegistry, ToolBatchInput, ToolBatchResult } from './registry.t
 import './events.ts'
 import { projectToolSchema } from './schema.ts'
 import { RUN_CODE_NAME, ToolCompositionError, ToolNotFoundError } from './contracts.ts'
-import type { ToolDefinition, ToolGuidance, ToolRestriction, ToolExecution, ToolGuard, ToolGuardDenial } from './contracts.ts'
+import type { ToolCallerOptions, ToolDefinition, ToolGuidance, ToolRestriction, ToolExecution, ToolGuard, ToolGuardDenial } from './contracts.ts'
 import { assertToolDefinition, collectToolCandidates, findToolCandidate, listToolCandidates, mergeToolCandidate, resolveToolCandidate, resolveToolList } from './entries.ts'
 import type { ToolCandidate, ToolSource } from './entries.ts'
 import type { ToolStep } from './step.ts'
@@ -477,12 +477,23 @@ export class ToolsService extends Service implements ToolRegistry {
   /**
    * Resolve the nearest root selected along the scope chain, ending with the unscoped selection.
    * @param scope - Agent or preset scope; omitted reads only the unscoped selection.
-   * @returns the selected root; throws when it is missing or unloaded.
+   * @returns the selected root, or undefined when it is missing or unloaded.
    */
-  private selectBaseRoot(scope?: ScopeKey): ToolRegistry {
+  private selectedRoot(scope?: ScopeKey): ToolRegistry | undefined {
     const record = [...scopeChainOf(scope), this.unscoped].map(key => this.roots.get(key)).find(found => found !== undefined)
-    if (record?.registry === undefined) throw new ToolRegistryUnavailableError()
-    return record.registry
+    return record?.registry
+  }
+
+  /** Resolve the base registry before the execution-host view is applied. */
+  private selectBaseRoot(scope?: ScopeKey): ToolRegistry {
+    const root = this.selectedRoot(scope)
+    if (root === undefined) throw new ToolRegistryUnavailableError()
+    return root
+  }
+
+  /** Look up the execution-host view that can wrap a scope's root. */
+  private hostRoot(scope?: ScopeKey): ToolRegistry | undefined {
+    return [...scopeChainOf(scope), this.unscoped].map(key => this.hosts.get(key)).find(found => found !== undefined)
   }
 
   /**
@@ -491,9 +502,9 @@ export class ToolsService extends Service implements ToolRegistry {
    * @param scope - Agent or preset scope; omitted reads only the unscoped selections.
    * @throws ToolRegistryUnavailableError when the scope's root is missing or unloaded.
    */
-  private selectRoot(scope?: ScopeKey): ToolSource {
+  private selectRoot(scope?: ScopeKey): ToolRegistry {
     const root = this.selectBaseRoot(scope)
-    return [...scopeChainOf(scope), this.unscoped].map(key => this.hosts.get(key)).find(found => found !== undefined) ?? root
+    return this.hostRoot(scope) ?? root
   }
 
   /**
@@ -535,6 +546,42 @@ export class ToolsService extends Service implements ToolRegistry {
   }
 
   /**
+   * Read the caller-options protocol of the root that would execute a batch.
+   * @param scope - Agent or preset scope; omitted reads only the unscoped root.
+   * @returns the advertised protocol, or undefined if the selected root is absent or does not support it.
+   */
+  callerOptionsContractFor(scope?: ScopeKey): ToolRegistry['callerOptionsContract'] {
+    return this.callRoot(() => {
+      const contract = this.selectedRoot(scope)?.callerOptionsContract
+      const host = this.hostRoot(scope)
+      return host === undefined || host.callerOptionsContract === contract ? contract : undefined
+    })
+  }
+
+  /** Caller-options protocol advertised by the unscoped root. */
+  get callerOptionsContract(): ToolRegistry['callerOptionsContract'] { return this.callerOptionsContractFor() }
+
+  /** Argument encodings accepted by the unscoped root. */
+  get argumentEncodings(): readonly NonNullable<ToolCallerOptions['argumentEncoding']>[] {
+    return this.callerOptionsContract ? ['dsh.raw-json-number/v1'] : []
+  }
+
+  /** Result-retention options accepted by the unscoped root. */
+  get resultRetentions(): readonly NonNullable<ToolCallerOptions['resultRetention']>[] {
+    return this.callerOptionsContract ? ['caller/v1'] : []
+  }
+
+  /** Legacy preflight protocol accepted by the unscoped root. */
+  get preflightDeferContract(): 'dsh.tool-preflight-defer/v1' | undefined {
+    return this.callerOptionsContract ? 'dsh.tool-preflight-defer/v1' : undefined
+  }
+
+  /** Preflight protocols accepted by the unscoped root. */
+  get preflightDeferContracts(): readonly NonNullable<ToolCallerOptions['preflightDefer']>[] {
+    return this.callerOptionsContract ? ['dsh.tool-preflight-defer/v1', 'dsh.tool-preflight-defer/v2'] : []
+  }
+
+  /**
    * Execute a complete batch of calls to the entries of the root the Agent
    * selects, or the unscoped context's root for a standalone call. Each call runs the entry the root
    * resolves for the Agent; with a model step, only the exact entry the step
@@ -556,7 +603,7 @@ export class ToolsService extends Service implements ToolRegistry {
    */
   async execute(input: ToolBatchInput): Promise<ToolBatchResult> {
     const root = this.selectRoot(input.agent)
-    if (input.callerOptions !== undefined && root.callerOptionsContract !== 'dsh.tool-batch-caller-options/v1') {
+    if (input.callerOptions !== undefined && this.callerOptionsContractFor(input.agent) !== 'dsh.tool-batch-caller-options/v1') {
       throw new TypeError('The selected tool registry does not support caller options')
     }
     const pipeline = new ToolExecutionPipeline(this.ctx, {

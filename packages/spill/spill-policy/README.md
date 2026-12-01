@@ -62,6 +62,8 @@ The policy accepts text/image sequences. Results within budget, `read`, blocked 
 
 An execution with negotiated `resultRetention: 'caller/v1'` keeps its complete post-policy content for caller-owned budgeting and artifact retrieval. This skips only spill retention; denial, redaction, and other post-execute decisions remain authoritative.
 
+A pending `dsh.tool-preflight-defer/v2` decision returns the detached control value to the batch caller. Post-execute policies can still deny it. The spill policy never stores pending approval data as a tool result, even when the control value exceeds the inline budget.
+
 ### Best-effort failure behavior
 
 A missing owner or spill backend, failed storage, missing route image pricing, or unavailable execution-world image path logs a warning and keeps the original content. The policy never substitutes an unreadable path for an image.

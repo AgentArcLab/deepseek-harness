@@ -133,7 +133,9 @@ export function apply(ctx: Context, config: Config): void {
 
   ctx.on('tools/post-execute', async (exec, result, next): Promise<PostToolDecision> => {
     const decision = await next()
-    if (exec.resultRetention === 'caller/v1') return decision
+    // Pending control belongs to the batch caller. Preserve downstream policy
+    // without storing approval data as completed tool output.
+    if (exec.resultRetention === 'caller/v1' || result.preflightDeferred !== undefined) return decision
     if (decision.kind !== 'accept' || Object.hasOwn(decision, 'value') || exec.name === 'read') return decision
     const content = decision.content ?? result.content
     const hasImages = content.some(block => block.type === 'image')
