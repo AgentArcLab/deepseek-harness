@@ -16,6 +16,7 @@ import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createSessionTestRemote, testSessionPersistence } from './test-remote.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { ApiSessionAgentController } from '../src/agent.ts'
 
 /** Booted contexts and their temp roots, torn down after each test. */
 const contexts: Context[] = []
@@ -466,6 +467,36 @@ describe('session.create reuse of a live blank Session', () => {
     if (response.ok) throw new Error('unreachable')
     expect('existingPreset' in response.error.details).toBe(false)
     expect(response.error.message).toBe('the deployment composes no agent preset roster, so session "s7" cannot run preset "standard"')
+  })
+})
+
+describe('cold Session Agent preset recovery', () => {
+  it('restores the saved selection once before concurrent resumes attach the same Session', async () => {
+    const sessionId = brandString<SessionId>('stored-conversation')
+    const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'dsh-session-preset-stored-')))
+    tempDirs.push(cwd)
+    const savedPreset = 'saved-cloud-agent'
+    const presets = ['standard']
+    const { ctx, remote, resumed, presetOf } = await harness({
+      presets,
+      stored: new Map([[sessionId, {
+        header: storedHeader(sessionId, cwd, { agentPreset: 'standard' }),
+        events: [presetSelection(0, savedPreset), ...completedTurn(1)],
+      }]]),
+    })
+    const restore = vi.fn((presetId: string) => Promise.resolve().then(() => { presets.push(presetId) }))
+    ctx.on('api-session/restore-agent-preset', restore)
+    expect(await remote.create({ agentPreset: savedPreset }))
+      .toMatchObject({ ok: false, error: { code: 'agent-preset/not-found' } })
+    expect(restore).not.toHaveBeenCalled()
+
+    const controller = new ApiSessionAgentController(ctx)
+    const results = await Promise.all([controller.resolveAgent(sessionId), controller.resolveAgent(sessionId)])
+
+    expect(results).toEqual([{ agent: ctx.agents.get(sessionId) }, { agent: ctx.agents.get(sessionId) }])
+    expect(restore).toHaveBeenCalledExactlyOnceWith(savedPreset)
+    expect(resumed).toEqual([sessionId])
+    expect(presetOf(sessionId)).toBe(savedPreset)
   })
 })
 

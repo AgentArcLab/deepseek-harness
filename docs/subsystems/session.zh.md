@@ -1360,6 +1360,23 @@ Types: [SessionId](core.zh.md)
 
 Source: [`packages/api/session-controller/src/types.ts`](../../packages/api/session-controller/src/types.ts)
 
+<a id="api-sessionrestore-agent-preset--parallel"></a>
+
+#### `api-session/restore-agent-preset` — parallel
+
+Give the Host a chance to register a missing preset before a cold Session resumes.
+
+```ts cordis-catalog
+/**
+ * Give the Host a chance to register a missing preset before a cold Session resumes.
+ * @mode parallel
+ * @param presetId - effective preset recorded in the stored Session.
+ */
+'api-session/restore-agent-preset'(presetId: string): void | Promise<void>
+```
+
+Source: [`packages/api/session-controller/src/agent.ts`](../../packages/api/session-controller/src/agent.ts)
+
 <a id="api-sessionstatus--emit"></a>
 
 #### `api-session/status` — emit

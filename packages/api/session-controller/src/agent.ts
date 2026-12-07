@@ -14,6 +14,17 @@ import { SessionQueryError, type SessionObservation } from '@deepseek-ai/dsh-ses
 import { RemoteError, remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-typert-registry'
 
+declare module '@deepseek-ai/cordis' {
+  interface Events {
+    /**
+     * Give the Host a chance to register a missing preset before a cold Session resumes.
+     * @mode parallel
+     * @param presetId - effective preset recorded in the stored Session.
+     */
+    'api-session/restore-agent-preset'(presetId: string): void | Promise<void>
+  }
+}
+
 /** Cold Session identity absent from persistence. */
 export class ApiSessionNotFound extends Error {}
 
@@ -258,14 +269,22 @@ export class ApiSessionAgentController {
   /**
    * Resolve the preset id and pre-publication Agent setup for a create or resume.
    * @param presetId - requested preset or the configured default when omitted.
+   * @param restoreMissing - allow restoration when the preset id came from the stored Session.
    * @returns the resolved preset identity and Agent setup callback.
    */
-  async composeAgent(presetId: string | undefined): Promise<ApiSessionComposition> {
+  async composeAgent(presetId: string | undefined, restoreMissing = false): Promise<ApiSessionComposition> {
     const presets = this.ctx.get('agentPresets')
     if (presets === undefined) {
       return { setup: (agentCtx) => { installModelSelection(agentCtx) } }
     }
-    const resolvedId = (await presets.resolve(presetId)).id
+    const resolved = await presets.resolve(presetId).catch(async (error: unknown) => {
+      if (!restoreMissing || presetId === undefined || remoteErrorOf(error)?.code !== 'agent-preset/not-found') {
+        throw error
+      }
+      await this.ctx.parallel('api-session/restore-agent-preset', presetId)
+      return presets.resolve(presetId)
+    })
+    const resolvedId = resolved.id
     return {
       agentPreset: resolvedId,
       setup: async (agentCtx) => {
@@ -307,7 +326,7 @@ export class ApiSessionAgentController {
     if (hasApiSessionSubagentOwner({ header: observation.header })) {
       throw new ApiSessionSubagentOwnership(sessionId)
     }
-    const composition = await this.composeAgent(this.presetForObservation(observation))
+    const composition = await this.composeAgent(this.presetForObservation(observation), true)
     const published = this.ctx.sessions.get(sessionId)
     if (published !== undefined && hasApiSessionSubagentOwner(published)) {
       throw new ApiSessionSubagentOwnership(sessionId)

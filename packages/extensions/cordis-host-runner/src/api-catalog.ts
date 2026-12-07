@@ -6179,6 +6179,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'sessionId', description: 'removed Session identity.' }],
   },
   {
+    name: 'api-session/restore-agent-preset',
+    mode: 'parallel',
+    signature: '\'api-session/restore-agent-preset\'(presetId: string): void | Promise<void>',
+    summary: 'Give the Host a chance to register a missing preset before a cold Session resumes.',
+    description: 'Give the Host a chance to register a missing preset before a cold Session resumes.',
+    parameters: [{ name: 'presetId', description: 'effective preset recorded in the stored Session.' }],
+  },
+  {
     name: 'api-session/status',
     mode: 'emit',
     signature: '\'api-session/status\'(sessionId: SessionId, running: boolean): void',
