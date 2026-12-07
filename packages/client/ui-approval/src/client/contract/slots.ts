@@ -193,6 +193,8 @@ export interface ApprovalInjected {
    * @returns text for the active UI language.
    */
   resolveReason(reason: NonNullable<ApprovalPresentationRequest['displayReason']>): string
+  /** Cancel the Session's in-flight turn through its normal control path. */
+  stopSession(sessionId: SessionId): Promise<void>
 }
 
 /** Full props of the approval composer takeover. */
@@ -225,6 +227,8 @@ export interface ApprovalCardInput {
   onAllow: () => Promise<void>
   /** Refuse this request. */
   onReject: () => Promise<void>
+  /** Optional cancellation of the active turn, distinct from rejecting this request. */
+  onStop?: () => Promise<void>
   /** Explicit persistent choice; absent when the caller cannot save permission. */
   onAlways?: () => Promise<void>
 }

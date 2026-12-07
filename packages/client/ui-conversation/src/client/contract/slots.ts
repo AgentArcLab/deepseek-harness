@@ -488,8 +488,13 @@ export type WorkspaceSessionAdopter = (sessionId: SessionId) => void
  * Handles a Workspace the Hero's picker chose: resolves that Workspace's blank Session, shows it in place of the
  * Session shown before, and calls `adopt` with it in the same step. A pick the owner no longer wants resolves
  * without calling `adopt`; a pick that failed rejects, and the owner reports the failure.
+ * `settingsFrom` identifies the displayed blank Session whose Agent preset carries over.
  */
-export type WorkspaceSelectedHandler = (workspaceId: WorkspaceId, adopt: WorkspaceSessionAdopter) => Promise<void>
+export type WorkspaceSelectedHandler = (
+  workspaceId: WorkspaceId,
+  adopt: WorkspaceSessionAdopter,
+  settingsFrom?: SessionId,
+) => Promise<void>
 
 /**
  * Clears the Hero's Workspace by opening a new ungrouped Session and adopting the displayed draft. `settingsFrom`

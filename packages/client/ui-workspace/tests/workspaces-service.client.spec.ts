@@ -1011,6 +1011,27 @@ describe('UiWorkspaceService', () => {
     expect(prepare).toHaveBeenCalledExactlyOnceWith(sid('no-folder'))
   })
 
+  it('keeps the bound Agent when choosing a different Workspace for a draft', async () => {
+    const current = summary('source', { blank: true, cwd: '/w/a', projectionValues: {
+      agentPreset: 'studio-test-preset',
+      modelSelection: { next: { provider: 'gateway', model: 'chosen' }, lastUsed: null },
+      permissions: { currentValue: 'read-only' },
+    } })
+    const b = bench({ workspaces: workspaceState([workspace('a', [current.id]), workspace('b')]), sessions: sessionState([current]) })
+    await vi.waitFor(() => { expect(b.sessions.retain).toHaveBeenCalledOnce() })
+    const prepare = vi.fn()
+    b.sessions.create.mockClear().mockResolvedValueOnce(sid('bound-b'))
+    await b.uiWorkspace.openWorkspace(wid('a'), prepare, { settingsFrom: current.id })
+    expect(b.sessions.create).not.toHaveBeenCalled()
+    expect(prepare).not.toHaveBeenCalled()
+
+    await b.uiWorkspace.openWorkspace(wid('b'), prepare, { settingsFrom: current.id })
+    expect(b.sessions.create).toHaveBeenCalledExactlyOnceWith({ workspaceId: wid('b'), agentPreset: 'studio-test-preset' })
+    expect(prepare).toHaveBeenCalledExactlyOnceWith(sid('bound-b'))
+    expect(b.selectModel).not.toHaveBeenCalled()
+    expect(b.executeCommand).not.toHaveBeenCalled()
+  })
+
   it('keeps the old Session and draft when restoring the model fails', async () => {
     const current = summary('source', { blank: true, projectionValues: {
       modelSelection: { next: { provider: 'gateway', model: 'chosen' }, lastUsed: null },

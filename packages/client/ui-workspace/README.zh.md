@@ -310,4 +310,4 @@ Workspace 与 Session 悬浮卡片会复制对应行被截断的值：激活 Wor
 
 </details>
 
-未分组标题的 **+** 调用 `startSession(null)` 创建不继承工作区的新会话。清除空白会话的工作区时，通过 `openWorkspace(null, beforeOpen, { settingsFrom })` 保留 Agent 预设、所选模型和具名访问策略，准备成功后才搬移草稿和附件；工作区作用域的自定义访问策略改用新会话的默认策略。
+未分组标题的 **+** 调用 `startSession(null)` 创建不继承工作区的新会话。为空白会话选择其他工作区时，保留 Agent 预设，使用目标会话的模型和访问策略。通过 `openWorkspace(null, beforeOpen, { settingsFrom })` 清除工作区时，保留预设、所选模型和具名访问策略。工作区作用域的自定义策略改用新会话的默认策略。目标会话准备完成后再搬移草稿和附件。
