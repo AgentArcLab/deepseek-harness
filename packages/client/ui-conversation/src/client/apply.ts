@@ -336,7 +336,9 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
   })
 
   const shellInjected: ConversationShellInjected = {
-    openWorkspace: (workspaceId, adopt) => workspaceNavigation.openWorkspace(workspaceId, adopt),
+    openWorkspace: (workspaceId, adopt, settingsFrom) => workspaceNavigation.openWorkspace(
+      workspaceId, adopt, settingsFrom === undefined ? undefined : { settingsFrom },
+    ),
     clearWorkspace: (settingsFrom, adopt) => workspaceNavigation.openWorkspace(
       null, adopt, settingsFrom === undefined ? undefined : { settingsFrom },
     ),

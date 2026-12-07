@@ -309,4 +309,4 @@ None.
 
 </details>
 
-The Ungrouped header’s **+** calls `startSession(null)` to create a fresh Session without inheriting a Workspace. Clearing a blank Session’s Workspace preserves its Agent preset, selected model and named access policy through `openWorkspace(null, beforeOpen, { settingsFrom })`; the draft and attachments transfer only after that preparation succeeds. A Workspace-scoped custom access policy is replaced by the new Session default.
+The Ungrouped header’s **+** calls `startSession(null)` to create a fresh Session without inheriting a Workspace. Choosing a different Workspace for a blank Session keeps its Agent preset and uses the destination Session’s model and access policy. Clearing the Workspace through `openWorkspace(null, beforeOpen, { settingsFrom })` carries over the preset, selected model and named access policy. A Workspace-scoped custom policy uses the new Session’s default. Drafts and attachments transfer after the destination is ready.

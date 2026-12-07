@@ -338,12 +338,16 @@ function panelProps(
     escalation: `Tool ${pending.toolName} asks`,
     reject: 'Reject',
     allow: 'Allow',
+    stop: 'Stop generating',
     allowOnce: 'Allow once',
     rememberChoice: 'Remember my choice',
     rememberChoiceForApp: 'Remember my choice for this app',
   }
   return {
     matched: pending,
+    sessionId: pending.sessionId,
+    useAccess: () => false,
+    stopSession: vi.fn(async () => undefined),
     renderFactorySlot: (_name: string, input: ApprovalCardInput) => <ApprovalCard {...{ ...input, renderSlot,
       t: (key: string) => messages[key] ?? key, useDocumentPortal: () => Portal } as FactoryComponentPropsOf<'conversation.approval.card'>} />,
     resolveReason: (reason: NonNullable<PendingApproval['displayReason']>) => reason.en,
@@ -352,6 +356,24 @@ function panelProps(
 }
 
 describe('ApprovalPanel', () => {
+  it('stops the owning session without granting or refusing its pending tool', async () => {
+    const controller = new AbortController()
+    const pending = new PendingApproval(id('s1'), { toolName: 'bash', signal: controller.signal })
+    const reason = new Error('turn stopped')
+    const stopSession = vi.fn(async () => { controller.abort(reason) })
+    const props = panelProps(pending)
+    const view = render(<ApprovalPanel {...props} stopSession={stopSession} />)
+    expect(screen.queryByRole('button', { name: 'Stop generating' })).toBeNull()
+    view.rerender(<ApprovalPanel {...props} useAccess={() => true} sessionId={id('s2')} stopSession={stopSession} />)
+    expect(screen.queryByRole('button', { name: 'Stop generating' })).toBeNull()
+    view.rerender(<ApprovalPanel {...props} useAccess={action => action === 'session/cancel'} stopSession={stopSession} />)
+    const observed = expect(pending.result).rejects.toBe(reason)
+    fireEvent.click(screen.getByRole('button', { name: 'Stop generating' }))
+    await observed
+    expect(stopSession).toHaveBeenCalledExactlyOnceWith(id('s1'))
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Allow once' }).disabled).toBe(true)
+  })
+
   it('renders fallback copy without detail and returns rejection', async () => {
     const pending = new PendingApproval(id('s1'), { toolName: 'bash' })
     const props = panelProps(pending)

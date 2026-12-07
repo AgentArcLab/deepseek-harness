@@ -8,6 +8,8 @@ import type { ApprovalComposerProps } from './contract/slots.ts'
  */
 export function ApprovalPanel(props: ApprovalComposerProps) {
   const approval = props.matched
+  const cancelAllowed = props.useAccess('session/cancel')
+  const canStop = cancelAllowed && props.sessionId === approval.sessionId
   const reason = approval.displayReason === undefined ? approval.reason : props.resolveReason(approval.displayReason)
   return props.renderFactorySlot('conversation.approval.card', {
     requestKey: approval.key,
@@ -16,5 +18,6 @@ export function ApprovalPanel(props: ApprovalComposerProps) {
     canAnswer: () => approval.answerable,
     onAllow: () => approval.answer('allowed-once'),
     onReject: () => approval.answer('rejected'),
+    ...(canStop ? { onStop: () => props.stopSession(approval.sessionId) } : {}),
   })
 }

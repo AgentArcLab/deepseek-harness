@@ -18,6 +18,8 @@ Browser approval presentation over the Agent-scoped Remote Event waterfall. The 
 
 -----
 
+When the browser can cancel the current Session, **Stop generating** aborts its turn and dismisses the waiting tool approval.
+
 Focus the approval detail region to approve with Enter or reject with Escape. The mounted plugin reserves both keys against editable shortcuts. Enter on the focused Reject button retains its native reject action. Input controls and IME candidates keep their own keys. Keyboard and pointer actions share one pending-request lock; a withdrawn or replaced request cannot accept another answer, and an earlier failed answer cannot unlock its replacement.
 
 The allow action is the highlighted primary button, paired with the outlined reject action on the trailing edge. When persistent decisions are supported, a **Remember my choice** checkbox (**Remember my choice for this app** when a subject is shown) sits on the leading edge and starts unchecked for each request. While unchecked, Enter and Allow grant the limited scope and Escape and Reject refuse only this request. Checking the box routes Allow or Enter to the persistent grant and Reject or Escape to the persistent refusal. The shortcut reference uses Allow because the caller supplies that scope.

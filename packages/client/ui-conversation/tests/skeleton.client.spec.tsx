@@ -635,7 +635,7 @@ describe('ConversationRoot resident composer', () => {
     const owner = b.pickerOwner() as { open: boolean; onPick(id: WorkspaceId): void }
     expect(owner.open).toBe(true)
     act(() => { owner.onPick(wid('second')) })
-    expect(b.retargetWorkspace).toHaveBeenCalledWith(wid('second'), b.moveDraft)
+    expect(b.retargetWorkspace).toHaveBeenCalledWith(wid('second'), b.moveDraft, SID)
     expect(b.view.getByText('Selected Folder')).toBeTruthy()
   })
 
@@ -951,7 +951,7 @@ describe('ConversationRoot resident composer', () => {
     fireEvent.click(b.view.getByRole('button', { name: '选择工作区' }))
     const owner = b.pickerOwner() as { onPick(id: WorkspaceId): void }
     await act(async () => { owner.onPick(wid('second')); await Promise.resolve() })
-    expect(selectWorkspace).toHaveBeenCalledWith(wid('second'), b.moveDraft)
+    expect(selectWorkspace).toHaveBeenCalledWith(wid('second'), b.moveDraft, SID)
     expect(b.view.queryByText('Selected Folder')).toBeNull()
     expect(b.view.getByText('one')).toBeTruthy()
   })

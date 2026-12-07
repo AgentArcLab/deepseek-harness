@@ -16,7 +16,7 @@ export function ApprovalCard(props: FactoryComponentPropsOf<'conversation.approv
 }
 
 function ApprovalFlow(props: FactoryComponentPropsOf<'conversation.approval.card'>) {
-  const { requestKey, title, description, subject, warning, allowLabel, canAnswer, onAllow, onReject, remember, t } = props
+  const { requestKey, title, description, subject, warning, allowLabel, canAnswer, onAllow, onReject, onStop, remember, t } = props
   const detail = props.callId === undefined ? null : props.renderSlot('conversation.approval.detail', { callId: props.callId })
   const Portal = props.useDocumentPortal()
   const [answered, setAnswered] = useState(false)
@@ -54,6 +54,7 @@ function ApprovalFlow(props: FactoryComponentPropsOf<'conversation.approval.card
     if (event.repeat || composing.current || compositionEnded.current || event.nativeEvent.isComposing || event.keyCode === 229) return
     answer(event.key === 'Enter' ? currentAllow : currentReject)
   }
+  const answerStop = useCallback(() => { if (onStop !== undefined) answer(onStop) }, [answer, onStop])
   const answerReject = useCallback(() => { answer(currentReject) }, [answer, currentReject])
   const answerAllow = useCallback(() => { answer(currentAllow) }, [answer, currentAllow])
   return (
@@ -93,6 +94,9 @@ function ApprovalFlow(props: FactoryComponentPropsOf<'conversation.approval.card
             />
           )}
           <div className={css.actions}>
+            {onStop !== undefined && <Button variant="outline" disabled={answered} onClick={answerStop}>
+              {t('stop')}
+            </Button>}
             <Button variant="outline" className={css.reject} disabled={answered} onClick={answerReject}>
               {t('reject')}
             </Button>

@@ -338,17 +338,21 @@ class UiWorkspaceService extends Service implements UiWorkspace {
       if (cancelled()) return
       const source = settingsFrom === undefined ? undefined : this.sessions.list.getSnapshot().byId[settingsFrom]
       if (settingsFrom !== undefined && source?.blank !== true) throw new Error('Workspace changes require a blank source Session')
-      if (settingsFrom !== undefined && workspaceId !== null) throw new Error('Inherited settings are only supported when clearing a Workspace')
-      const permissions = source?.projectionValues?.permissions
+      if (source !== undefined && workspaceId !== null) {
+        const workspace = this.workspaces.list.getSnapshot().items.find(item => item.workspaceId === workspaceId)
+        if (workspace !== undefined && workspace.path === source.cwd && workspace.sessionIds.includes(source.id)) return
+      }
+      const permissions = workspaceId === null ? source?.projectionValues?.permissions : undefined
       const permission = permissions && typeof permissions === 'object' && 'currentValue' in permissions ? permissions.currentValue : undefined
       // A custom access policy is scoped to the Workspace. Clearing the
       // Workspace must still create a usable ungrouped Session; let the new
       // Session use its default named policy instead of aborting navigation.
       const preset = source?.projectionValues?.agentPreset
-      const model = source?.projectionValues?.modelSelection?.next
+      const model = workspaceId === null ? source?.projectionValues?.modelSelection?.next : undefined
+      const destinationPreset = reuse.agentPreset ?? (typeof preset === 'string' ? preset : undefined)
       sessionId = await (workspaceId === null
         ? this.sessions.create(typeof preset === 'string' ? { agentPreset: preset } : reuse)
-        : this.connectBlank(workspaceId, reuse))
+        : this.connectBlank(workspaceId, destinationPreset === undefined ? reuse : { agentPreset: destinationPreset }))
       if (cancelled()) return
       if (model !== undefined && model !== null) {
         const result = await this.selectModel({ sessionId, ...model, saveDefault: false })

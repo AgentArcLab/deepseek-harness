@@ -290,15 +290,16 @@ async function bundledPnpmIdentity(dir: string, options: PnpmRunOptions, env: No
 }
 
 async function reinstallLockedProfile(dir: string, options: PnpmRunOptions, env: NodeJS.ProcessEnv): Promise<void> {
+  const profile = realpathSync.native(dir)
   const child = execa(options.command ?? 'pnpm', [
     ...options.args ?? [], 'install', '--frozen-lockfile', '--ignore-scripts', '--prefer-offline',
     '--config.ignore-pnpmfile=true', '--config.recursive-install=false', '--config.fetch-retries=0',
     '--config.modules-dir=node_modules',
     // pnpm records its canonical absolute path in .modules.yaml; aliases such as macOS /var are rejected next install.
-    `--config.virtual-store-dir=${join(realpathSync.native(dir), 'node_modules', '.pnpm')}`,
+    `--config.virtual-store-dir=${join(profile, 'node_modules', '.pnpm')}`,
     '--config.lockfile-dir=.', '--config.enable-global-virtual-store=false',
   ], {
-    cwd: dir, env: { ...env, CI: 'true' }, extendEnv: false, stdin: 'ignore', reject: false,
+    cwd: profile, env: { ...env, CI: 'true' }, extendEnv: false, stdin: 'ignore', reject: false,
     killDescendants: true, timeout: PNPM_REPAIR_TIMEOUT_MS,
     ...options.signal === undefined ? {} : { cancelSignal: options.signal },
   })

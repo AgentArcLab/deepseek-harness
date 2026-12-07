@@ -195,7 +195,7 @@ it('rebuilds a managed profile with an absolute virtual store path', async () =>
   expect(flag, JSON.stringify(runs)).toBeDefined()
   const value = flag?.slice('--config.virtual-store-dir='.length) ?? ''
   expect(isAbsolute(value), value).toBe(true)
-  expect(realpathSync.native(value)).toBe(realpathSync.native(join(p.modules, '.pnpm')))
+  expect(value).toBe(join(realpathSync.native(p.dir), 'node_modules', '.pnpm'))
 }, 20_000)
 
 it('reports a recorded virtual store path that does not resolve to node_modules/.pnpm', async () => {

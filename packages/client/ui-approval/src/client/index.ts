@@ -102,6 +102,12 @@ export function apply(ctx: ClientContext): void {
     locale: NS,
     inject: () => ({
       resolveReason: (reason: NonNullable<PendingApproval['displayReason']>) => ctx.locale.resolveText(reason),
+      stopSession: async (sessionId: PendingApproval['sessionId']) => {
+        const session = ctx.sessions.binding(sessionId)?.session
+        if (session === undefined) throw new Error('approval session is unavailable')
+        const result = await session.cancel()
+        if (!result.ok) throw new Error(result.error.message)
+      },
     }),
   }, ApprovalPanel))
   ctx.remote.$on('approval/request', function (request, next) {
