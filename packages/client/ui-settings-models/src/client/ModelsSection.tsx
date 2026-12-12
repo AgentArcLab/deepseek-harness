@@ -31,7 +31,7 @@ import type { LlmNativeAuth, SettingsNamespaceView } from '@deepseek-ai/dsh-api-
 // Type-only: pulls this package's SlotMap merge (the two Models child slots).
 import type {} from './slot-contract.ts'
 import { CustomProviderCard } from './CustomProviderCard.tsx'
-import { deriveKeyRef, PI_AI_ADAPTER_NS, PI_AI_PROFILE_PATH, protocolChoices, providerUsable, reasoningLevelChoices } from './store.ts'
+import { deriveKeyRef, PI_AI_ADAPTER_NS, PI_AI_PROFILE_PATH, protocolChoices, providerUsable, reasoningLevelChoices, STUDIO_KSYUN_ROUTE } from './store.ts'
 import type { ModelsSettingsStore, ProviderRow } from './store.ts'
 import type { ModelsOperations } from './operations.ts'
 import type { SettingsSchemaOperations } from './schema-operations.ts'
@@ -118,7 +118,7 @@ interface CatalogDraft {
 /** Values that vary around the shared provider-editor rendering. */
 interface ProviderEditorRenderProps extends Pick<
   ProviderEditorProps,
-  'namespace' | 'schema' | 'operations' | 't' | 'readOnly' | 'onClose' | 'hideTitle'
+  'namespace' | 'schema' | 'operations' | 't' | 'readOnly' | 'onClose' | 'hideTitle' | 'initialDefault'
 > {
   target: EditorTarget
   row: ProviderRow
@@ -268,6 +268,7 @@ function targetOf(row: ProviderRow): EditorTarget {
 
 /** Stable visible and accessible identity for one provider target. */
 export function providerTargetLabel(target: ProviderIdentity): string {
+  if (target.provider === STUDIO_KSYUN_ROUTE) return target.displayName
   return target.provider === target.displayName
     ? target.provider
     : `${target.displayName} (${target.provider})`
@@ -401,6 +402,11 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
   // One fact decides both first-run postures on this page and the onboarding
   // step: whether the user already has a provider to talk to.
   const anyUsable = state.rows.some(providerUsable)
+  const defaultView = state.namespaces.get('agent-default-model')
+  const defaultProvider = schema.getPath(defaultView?.value, ['provider'])
+  const firstProviderDefault = defaultView && !schema.hasPath(defaultView.user, ['model'])
+    && !schema.hasPath(defaultView.user, ['provider']) && defaultProvider === 'deepseek-official'
+    && !state.rows.some(row => row.entry.provider === defaultProvider && keyConfiguredOf(row)) ? defaultView : undefined
   const configured = state.rows.filter(row => row.configured)
   const configurable = state.rows.filter(row => state.namespaces.has(row.entry.settingsNs))
   const addable: AddableRow[] = state.rows.flatMap((row) => {
@@ -511,6 +517,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                   target,
                   row,
                   namespace,
+                  ...(firstProviderDefault && target.provider === STUDIO_KSYUN_ROUTE ? { initialDefault: firstProviderDefault } : {}),
                   schema,
                   operations,
                   t,
@@ -531,13 +538,13 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                 <span className={styles['rowIdentity']}>
                   <span className={styles['rowName']}>{row.entry.displayName}</span>
                   {/* The open card edits this route, so it names the id its settings are stored under. */}
-                  {open && row.entry.provider !== row.entry.displayName
+                  {open && row.entry.provider !== row.entry.displayName && row.entry.provider !== STUDIO_KSYUN_ROUTE
                     ? <span className={styles['editorRoute']}>{row.entry.provider}</span>
                     : null}
                   {/* Only the adapter can tell a hand-declared route from a
                       shipped one it also has a stored profile for, so the tag
                       follows its answer and stays off when it gives none. */}
-                  {row.entry.declared === true
+                  {row.entry.declared === true && row.entry.provider !== STUDIO_KSYUN_ROUTE
                     ? <span className={styles['rowTag']}>{t('customTag')}</span>
                     : null}
                   {/* The store keeps the account row only while the account lists models. */}
@@ -628,6 +635,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                   namespace: row.adapterNs !== namespace.ns && emptyLayer(namespace.user)
                     ? { ...namespace, base: namespace.value }
                     : namespace,
+                  ...(firstProviderDefault && target.provider === STUDIO_KSYUN_ROUTE ? { initialDefault: firstProviderDefault } : {}),
                   schema,
                   operations,
                   t,

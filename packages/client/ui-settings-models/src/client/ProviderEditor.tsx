@@ -38,10 +38,10 @@ import type { DeepSeekModelsValidationFailure } from './DeepSeekModelsEditor.tsx
 import { apiKeyFailure } from './apiKey.ts'
 import { EditorFooter } from './EditorFooter.tsx'
 import { FoldSection } from './FoldSection.tsx'
-import { ModelListEditor } from './ModelListEditor.tsx'
+import { adopt, ModelListEditor } from './ModelListEditor.tsx'
 import { validateReasoningEfforts } from './ModelReasoningEfforts.tsx'
 import type { ReasoningEffortsFailure } from './ModelReasoningEfforts.tsx'
-import { deriveKeyRef, protocolChoices, reasoningLevelChoices } from './store.ts'
+import { deriveKeyRef, protocolChoices, reasoningLevelChoices, STUDIO_KSYUN_ROUTE } from './store.ts'
 import { useInvalidFocus } from './useInvalidFocus.ts'
 import { protocolLabel } from './protocol-label.ts'
 import { protocolNeedsKey, protocolReasoningLevels } from './protocol-rules.ts'
@@ -68,6 +68,8 @@ interface SaveFailure {
 
 /** Props of {@link ProviderEditor}. */
 export interface ProviderEditorProps {
+  /** Unselected native default when connecting the first usable provider. */
+  initialDefault?: SettingsNamespaceView
   /** Provider route id. */
   provider: string
   /** Display name for the card title. */
@@ -246,6 +248,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   const disabled = props.readOnly || busy
   const adapterNs = props.adapterNs ?? namespace.ns
   const layout = layoutOf(adapterNs)
+  const studioPreset = layout === 'pi-ai' && props.provider === STUDIO_KSYUN_ROUTE
   const keyRef = refFor(schema, namespace, settingsPath, props.provider)
   // The same schema read the create card makes, so the choices offered here
   // and there cannot drift apart: both come from the adapter's own `Config`.
@@ -344,10 +347,29 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     const profileDraft = clearsDerivedRef ? schema.deletePath(draft, ['apiKeyEnv']) : draft
     // A pi-ai profile names the conventional reference only when this page is
     // about to store a key. Otherwise the provider keeps its native auth path.
-    const next = layout === 'pi-ai' && stringAt(profileDraft, 'apiKeyEnv') === undefined
+    let next = layout === 'pi-ai' && stringAt(profileDraft, 'apiKeyEnv') === undefined
       && stringAt(schema.getPath(namespace.base, settingsPath), 'apiKeyEnv') === undefined && keyValue.length > 0
       ? schema.setPath(profileDraft, ['apiKeyEnv'], keyRef)
       : profileDraft
+    if (studioPreset && keyValue.length > 0 && props.credentialOnly !== true) {
+      const answer = await operations.discoverModels(adapterNs, probe)
+      if (answer.kind === 'refused') return { message: answer.message }
+      const first = answer.models[0]
+      if (!first) return { message: t('fetchEmpty') }
+      // Explicit models and order belong to the user, including on key rotation.
+      if (!schema.hasPath(next, ['models'])) {
+        const available = new Map(answer.models.map(model => [model.id, model]))
+        const preferred = modelDrafts(schema.getPath(namespace.base, [...settingsPath, 'models']))
+        const models = preferred.flatMap((seed) => {
+          const found = typeof seed.id === 'string' && available.get(seed.id)
+          if (!found) return []
+          const model = { ...seed, ...adopt(found) }
+          if (found.name === found.id && seed.name) model.name = seed.name
+          return [model]
+        })
+        next = schema.setPath(next, ['models'], models.length ? models : [adopt(first)])
+      }
+    }
     if (props.credentialOnly !== true) {
       // The same checker refuses the save in the submit handler, so a card cannot reach this
       // with a bad row; it stays because the schema check below would refuse
@@ -390,6 +412,15 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     if (keyValue.length > 0) {
       const stored = await operations.storeCredential(keyRef, keyValue)
       if (stored !== undefined) return { message: stored }
+      const initial = props.initialDefault
+      const first = modelDrafts(schema.getPath(next, ['models']))[0]?.id
+      if (studioPreset && initial && typeof first === 'string') {
+        const result = await operations.writeSettings(initial.ns, [
+          { op: 'set', path: ['provider'], value: props.provider }, { op: 'set', path: ['model'], value: first },
+        ], initial.revision)
+        if (result.kind === 'conflict') return { message: t('conflict') }
+        if (result.kind !== 'written') return { message: result.message, refused: true }
+      }
     }
     setKeyDraft('')
     return undefined
@@ -424,7 +455,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   const authRefs = namedRef === undefined
     ? (nativeAuth?.env ?? []).filter(ref => !endpointEnv.includes(ref)) : [namedRef]
   const visibleRefs = authRefs.filter(ref => !ref.toLowerCase().includes('oauth'))
-  const keyHint = visibleRefs[0]
+  const keyHint = studioPreset ? undefined : visibleRefs[0]
   const checkedRefs = authRefs.map(ref => [
     ref, props.credentialChecks?.[ref] ?? (ref === namedRef ? props.credential : undefined),
   ] as const)
@@ -584,7 +615,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
                 : (
                   <ModelListEditor
                     {...catalogProps}
-                    catalogProvider={props.declared === true ? undefined : props.provider}
+                    catalogProvider={props.declared === true || studioPreset ? undefined : props.provider}
                     reasoningLevels={reasoning.levels}
                     reasoningLevelsOnly={reasoning.levelsOnly}
                     defaultInput={Array.isArray(defaultInput) ? defaultInput : undefined}
@@ -697,7 +728,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
         : (
           <div className={styles['editorHeader']}>
             <span className={styles['editorTitle']}>{props.displayName}</span>
-            {props.provider !== props.displayName
+            {props.provider !== props.displayName && !studioPreset
               ? <span className={styles['editorRoute']}>{props.provider}</span>
               : null}
           </div>
@@ -710,6 +741,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
         busy={busy}
         sticky={props.credentialOnly !== true}
         submitDisabled={disabled || layout === 'unknown'
+          || (studioPreset && props.credential?.configured === false && !keyValue && Object.keys(draft).length === 0)
           || (props.credentialRequired === true && keyValue.length === 0)}
         submitLabelKey={props.submitLabelKey ?? 'apply'}
         submitBusyLabelKey={props.submitBusyLabelKey ?? 'applying'}

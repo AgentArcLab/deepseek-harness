@@ -91,15 +91,27 @@ interface ListingEntry {
   maxOutputTokens?: unknown
   max_tokens?: unknown
   max_output_tokens?: unknown
+  max_completion_tokens?: unknown
   maxTokens?: unknown
+  architecture?: { input_modalities?: unknown; output_modalities?: unknown } | null
   limit?: ListingLimit | null
   top_provider?: ListingTopProvider | null
 }
 
+const isText = (value: unknown): boolean => value === 'text' || value === '文字' || value === '文本'
+const isImage = (value: unknown): boolean => value === 'image' || value === '图片' || value === '图像'
+
 /** A positive integer field of a listing entry, or `undefined` when absent or unusable. */
-function capacity(...candidates: readonly unknown[]): number | undefined {
+function capacity(allowUnits: boolean, ...candidates: readonly unknown[]): number | undefined {
   for (const candidate of candidates) {
-    if (typeof candidate === 'number' && Number.isInteger(candidate) && candidate > 0) return candidate
+    let value = candidate
+    if (allowUnits && typeof candidate === 'string') {
+      const match = /^(\d+(?:\.\d+)?)\s*([km])?$/i.exec(candidate.trim())
+      if (!match) continue
+      const unit = match[2]?.toLowerCase()
+      value = Number(match[1]) * (unit === 'm' ? 1048576 : unit === 'k' ? 1024 : 1)
+    }
+    if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) return value
   }
   return undefined
 }
@@ -189,7 +201,7 @@ async function readBounded(response: Response, url: string): Promise<string> {
  * a working endpoint's catalog. Missing names fall back to the adopted id so
  * the Web form receives a complete human-readable row.
  */
-function readListing(body: unknown): LlmDiscoveredModel[] {
+function readListing(body: unknown, studioPreset: boolean): LlmDiscoveredModel[] {
   const listing = body as { data?: unknown; models?: unknown } | null
   const data = listing?.data
   let listed: { readonly key?: string; readonly raw: unknown }[]
@@ -214,8 +226,14 @@ function readListing(body: unknown): LlmDiscoveredModel[] {
     const entry = raw as ListingEntry | null
     const id = label(key, entry?.id)
     if (id === undefined) continue
+    const inputs = entry?.architecture?.input_modalities
+    const outputs = entry?.architecture?.output_modalities
+    if (studioPreset && (/(?:^|[-_./])(?:bge|embed(?:ding)?s?|rerank(?:er)?)(?:$|[-_./])/i.test(id)
+      || (Array.isArray(outputs) && !outputs.some(isText))
+      || (Array.isArray(inputs) && inputs.length > 0 && !inputs.some(isText)))) continue
     const name = label(entry?.name, entry?.display_name, entry?.displayName) ?? id
     const contextWindow = capacity(
+      studioPreset,
       entry?.contextWindow,
       entry?.context_window,
       entry?.context_length,
@@ -223,8 +241,10 @@ function readListing(body: unknown): LlmDiscoveredModel[] {
       entry?.limit?.context,
     )
     const maxTokens = capacity(
+      studioPreset,
       entry?.maxOutputTokens,
       entry?.max_output_tokens,
+      entry?.max_completion_tokens,
       entry?.maxTokens,
       entry?.max_tokens,
       entry?.limit?.output,
@@ -233,6 +253,8 @@ function readListing(body: unknown): LlmDiscoveredModel[] {
     models.push({
       id,
       name,
+      ...(studioPreset && Array.isArray(inputs) && inputs.some(isText)
+        ? { inputModalities: inputs.some(isImage) ? ['text', 'image'] as const : ['text'] as const } : {}),
       ...contextWindow === undefined ? {} : { contextWindow },
       ...maxTokens === undefined ? {} : { maxTokens },
     })
@@ -271,8 +293,8 @@ function readGeminiListing(body: unknown): LlmDiscoveredModel[] {
     if (Array.isArray(methods) && !methods.includes('generateContent')) continue
     const id = label(entry?.name)?.replace(/^models\//, '')
     if (id === undefined || id.length === 0) continue
-    const contextWindow = capacity(entry?.inputTokenLimit)
-    const maxTokens = capacity(entry?.outputTokenLimit)
+    const contextWindow = capacity(false, entry?.inputTokenLimit)
+    const maxTokens = capacity(false, entry?.outputTokenLimit)
     models.push({
       id,
       name: label(entry?.displayName) ?? id,
@@ -359,6 +381,7 @@ export async function discoverModels(
     )
   }
   const url = listingUrl(request.baseURL, api)
+  const studioPreset = request.provider === 'agentkit-studio-ksyun-http-kspmas-ksyun-com-v1'
   // A key typed into the form wins: it may replace the stored key that is
   // failing. The stored profile is asked past the catalog and protocol checks,
   // and its credential resolver remains lazy so a typed key cannot fail over a
@@ -383,7 +406,9 @@ export async function discoverModels(
     response = await fetch(url, {
       method: 'GET',
       headers,
-      ...request.signal === undefined ? {} : { signal: request.signal },
+      ...(studioPreset
+        ? { redirect: 'error' as const, signal: request.signal ? AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000) }
+        : request.signal === undefined ? {} : { signal: request.signal }),
     })
   } catch (error: unknown) {
     if (request.signal?.aborted) {
@@ -415,5 +440,5 @@ export async function discoverModels(
   } catch (error: unknown) {
     throw new LlmError(`${url} did not answer with JSON`, 'DISCOVERY_FAILED', { cause: error })
   }
-  return api === 'google-generative-ai' ? readGeminiListing(body) : readListing(body)
+  return api === 'google-generative-ai' ? readGeminiListing(body) : readListing(body, studioPreset)
 }

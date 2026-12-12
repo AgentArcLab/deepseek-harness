@@ -18,6 +18,8 @@ import type { SettingsSchemaOperations } from './schema-operations.ts'
 
 /** Row id of the pi-ai adapter, whose `providers` dict holds the pi-ai routes that the page adds and edits. */
 export const PI_AI_ADAPTER_NS = 'llm-pi-ai'
+/** The preinstalled Studio provider keeps this route for persisted model and Session references. */
+export const STUDIO_KSYUN_ROUTE = 'agentkit-studio-ksyun-http-kspmas-ksyun-com-v1'
 
 /**
  * Path of a route's profile in the pi-ai adapter's own form. Any route key

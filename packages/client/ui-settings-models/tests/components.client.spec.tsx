@@ -22,7 +22,7 @@ import {
 } from '../src/client/DeepSeekModelsEditor.tsx'
 import { apiKeyFailure } from '../src/client/apiKey.ts'
 import { SettingsDescribeMirror } from '@deepseek-ai/dsh-client-ui-settings/src/client/settings-mirror.ts'
-import { deriveKeyRef, ModelsSettingsStore } from '../src/client/store.ts'
+import { deriveKeyRef, ModelsSettingsStore, STUDIO_KSYUN_ROUTE } from '../src/client/store.ts'
 import { createModelsOperations } from '../src/client/operations.ts'
 import type { ModelsOperations } from '../src/client/operations.ts'
 import type { ProviderRow } from '../src/client/store.ts'
@@ -318,6 +318,53 @@ function renderPiAiEditor(
     namespace={namespace} settingsPath={['providers', provider]} schema={settingsSchema}
     operations={operationsWith(scriptedFace().face)} t={t} readOnly={false} onClose={vi.fn()} {...facts} />)
 }
+
+describe('Studio Kingsoft preset', () => {
+  const route = STUDIO_KSYUN_ROUTE
+  const seed = { id: 'chat', name: 'Default chat', contextWindow: 128_000, maxTokens: 8192 }
+  const custom = [{ id: 'second', maxTokens: 512 }, { id: 'first' }]
+  const found = { id: 'chat', name: 'chat', contextWindow: 1_048_576, maxTokens: 393_216, inputModalities: ['text', 'image'] as const }
+  function openEditor(outcome: Awaited<ReturnType<ModelsOperations['discoverModels']>>, manual = false, selectFirst = false) {
+    const base = { baseURL: 'https://example.test/v1', apiKeyEnv: 'KINGSOFT_TEST_KEY', models: [seed] }
+    const view = { ...piAiNamespaceWith(route, base), base: { providers: { [route]: base } },
+      user: manual ? { providers: { [route]: { models: custom } } } : {} }
+    const script = scriptedFace()
+    const discoverModels = vi.fn(async () => outcome)
+    const onClose = vi.fn()
+    render(<ProviderEditor provider={route} displayName="金山云模型服务" namespace={view} schema={settingsSchema}
+      settingsPath={['providers', route]} readOnly={false} t={t} onClose={onClose}
+      {...selectFirst ? { initialDefault: { ...view, ns: 'agent-default-model', revision: 3 } } : {}}
+      credential={{ configured: manual, writable: true }} operations={{ ...operationsWith(script.face), discoverModels }} />)
+    expect(screen.queryByText(route)).toBeNull()
+    expect(discoverModels).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'probe-key' } })
+    fireEvent.click(screen.getByRole('button', { name: en.apply }))
+    return { ...script, discoverModels, onClose }
+  }
+  it('validates a typed key and initializes the preset with live capabilities', async () => {
+    const { onClose, mutate, set } = openEditor({ kind: 'found', models: [found] }, false, true)
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(mutate.mock.calls[0]?.[1]).toContainEqual({ op: 'set', path: ['providers', route, 'models'],
+      value: [{ ...seed, contextWindow: 1_048_576, maxTokens: 393_216, input: ['text', 'image'] }] })
+    expect(set).toHaveBeenCalledWith('KINGSOFT_TEST_KEY', 'probe-key')
+    expect(mutate).toHaveBeenCalledWith('agent-default-model', [
+      { op: 'set', path: ['provider'], value: route }, { op: 'set', path: ['model'], value: 'chat' },
+    ], 3)
+  })
+  it('keeps explicit lists and budgets when rotating a key', async () => {
+    const { onClose, mutate, set } = openEditor({ kind: 'found', models: [found] }, true)
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(mutate).not.toHaveBeenCalled()
+    expect(set).toHaveBeenCalledWith('KINGSOFT_TEST_KEY', 'probe-key')
+  })
+  it('retains the editor and prior settings on a refused key', async () => {
+    const { onClose, mutate, set } = openEditor({ kind: 'refused', message: '401 invalid key' })
+    await screen.findByText('401 invalid key')
+    expect(onClose).not.toHaveBeenCalled()
+    expect(mutate).not.toHaveBeenCalled()
+    expect(set).not.toHaveBeenCalled()
+  })
+})
 
 /** Hover the key label's help button and read its tooltip; null when the label has no button. */
 function authHelpText(): string | null {

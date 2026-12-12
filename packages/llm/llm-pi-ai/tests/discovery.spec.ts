@@ -115,6 +115,21 @@ describe('catalog-route model discovery', () => {
 })
 
 describe('draft-provider model discovery', () => {
+  it('reads Kingsoft chat limits and modalities without adding embedding or media generation routes', async () => {
+    const chat = { input_modalities: ['文字', '图片'], output_modalities: ['文字'] }
+    const server = await listingServer({ body: JSON.stringify({ data: [
+      { id: 'chat-vision', context_length: '1024k', max_completion_tokens: '384k', architecture: chat },
+      { id: 'bge-m3', architecture: chat }, { id: 'qwen3-embedding-8b', architecture: chat },
+      { id: 'image-model', architecture: { output_modalities: ['图片'] } },
+      { id: 'video-model', architecture: { output_modalities: ['视频'] } },
+    ] }) })
+    const ctx = await harness()
+    const result = await ctx.llm.discoverModels('llm-pi-ai', {
+      provider: 'agentkit-studio-ksyun-http-kspmas-ksyun-com-v1', baseURL: server.url, apiKey: 'probe-key',
+    })
+    expect(result).toEqual([{ id: 'chat-vision', name: 'chat-vision',
+      contextWindow: 1_048_576, maxTokens: 393_216, inputModalities: ['text', 'image'] }])
+  })
   it('reads an OpenAI-compatible listing and keeps the capacities it discloses', async () => {
     const server = await listingServer({
       body: JSON.stringify({
