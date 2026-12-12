@@ -227,6 +227,24 @@ function lookupWinner(matrixCase: LookupCase): LookupLayer | 'interception' | 'm
 }
 
 describe('runtime resolution', { concurrent: false }, () => {
+  it('shares the host scope with presets in an upgraded profile that has its own copy', async () => {
+    const name = '@deepseek-ai/dsh-scope'
+    const f = fixture(name)
+    const preset = join(f.profile.dir, 'node_modules', 'saved-preset')
+    pkg(preset, 'saved-preset', 1, {}, { [name]: '*' })
+    pkg(join(f.profile.dir, 'node_modules', name), name, 1)
+    pkg(join(preset, 'node_modules', name), name, 1)
+    const registration = installRuntimeInterception(await resolutionOf(f))
+    registrations.push(registration)
+
+    const host = createRequire(f.installAnchor)
+    for (const parent of [join(f.profile.dir, 'entry.cjs'), join(preset, 'index.js')]) {
+      expect(createRequire(parent).resolve(name)).toBe(host.resolve(name))
+      expect(await importFrom(name, pathToFileURL(parent).href))
+        .toBe(await importFrom(name, pathToFileURL(f.installAnchor).href))
+    }
+  })
+
   it('computes an immutable runtime resolution without writing profile packages', async () => {
     const f = fixture()
     const resolution = await resolutionOf(f)

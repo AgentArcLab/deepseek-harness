@@ -588,6 +588,13 @@ class ResolutionRouter {
     if (layer.kind === 'linked') return this.routeLinked(request, name, parent, resolution, flavor, cjs)
 
     const target = resolution.entries.get(name)
+    // Presets and Host services must share the symbols and parent bindings owned by dsh-scope.
+    // An upgraded profile can retain a complete second copy with exactly the same version.
+    if (layer.active && name === '@deepseek-ai/dsh-scope' && target?.scope === 'installation') {
+      const state: ResolutionRouteState = { route: { kind: 'interception', entry: target, after: layer.after } }
+      if (memo) requests.set(request, state)
+      return state
+    }
     const candidates: string[] = []
     const localSearchPaths: string[] = []
     for (const searchPath of createRequire(parent).resolve.paths(name) as string[]) {
